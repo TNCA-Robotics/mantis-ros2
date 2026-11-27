@@ -1,0 +1,35 @@
+# ROS 2 / colcon 构建产物
+build/
+install/
+log/
+symlink_install_manifest.txt
+
+# C / C++ / CMake 构建产物
+*.o
+*.a
+*.so
+*.so.*
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+Testing/
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# 临时文件、编辑器配置与系统文件
+*.log
+*.tmp
+*.swp
+*~
+.vscode/
+.idea/
+.cache/
+.DS_Store
+Thumbs.db

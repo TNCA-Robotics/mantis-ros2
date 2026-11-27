@@ -1,0 +1,143 @@
+<?xml version="1.0"?>
+<robot name="mantis_arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="mantis_arm" params="parent prefix link3 link3_effective_length *origin">
+    <xacro:property name="mesh_path" value="package://mantis_description/meshes/mantis_m2/"/>
+    <xacro:property name="link_3_tube_length" value="${link3_effective_length}"/>
+    <xacro:property name="link_3_tube_y" value="${-0.035623088 - link3_effective_length / 2.0}"/>
+    <xacro:property name="link_3_inertial_y" value="${-0.13687 - (link3_effective_length - 0.14) / 2.0}"/>
+    <xacro:property name="link_3_mass" value="${0.0269773 if float(link3) == 140.0 else 0.0327540}"/>
+    <xacro:property name="link_3_ixx" value="${0.000199591 if float(link3) == 140.0 else 0.000242330}"/>
+    <xacro:property name="link_3_iyy" value="${8.01674e-06 if float(link3) == 140.0 else 9.73336e-06}"/>
+    <xacro:property name="link_3_izz" value="${0.000196918 if float(link3) == 140.0 else 0.000239085}"/>
+
+    <material name="mantis_silver">
+      <color rgba="0.7 0.7 0.7 1"/>
+    </material>
+
+    <link name="${prefix}base_link">
+      <inertial>
+        <origin xyz="-0.0068 0 -0.0343" rpy="0 0 0"/>
+        <mass value="0.2562183"/>
+        <inertia ixx="0.00029211" ixy="0" ixz="0" iyy="0.00035719" iyz="0" izz="0.000349421"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="${mesh_path}base_link_visual.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <mesh filename="${mesh_path}base_link_collision.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}base_joint" type="fixed">
+      <xacro:insert_block name="origin"/>
+      <parent link="${parent}"/>
+      <child link="${prefix}base_link"/>
+    </joint>
+
+    <link name="${prefix}link_1">
+      <inertial>
+        <origin xyz="0 0 -0.015" rpy="0 0 0"/>
+        <mass value="0.0729177"/>
+        <inertia ixx="4.68465e-05" ixy="0" ixz="0" iyy="3.32107e-05" iyz="0" izz="5.01023e-05"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="${mesh_path}link_1_visual.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <mesh filename="${mesh_path}link_1_collision.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}joint_1" type="revolute">
+      <origin xyz="0 0 0.048759270461044" rpy="0 0 0"/>
+      <parent link="${prefix}base_link"/>
+      <child link="${prefix}link_1"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${-pi}" upper="${pi}" effort="0" velocity="0"/>
+    </joint>
+
+    <link name="${prefix}link_2">
+      <inertial>
+        <origin xyz="0.122 0 0" rpy="0 0 0"/>
+        <mass value="0.0703216"/>
+        <inertia ixx="5.46501e-05" ixy="0" ixz="0" iyy="0.000423091" iyz="0" izz="0.000404557"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="${mesh_path}link_2_visual.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <mesh filename="${mesh_path}link_2_collision.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}joint_2" type="revolute">
+      <origin xyz="0 0 0" rpy="${-pi / 2.0} ${-pi / 2.0} 0"/>
+      <parent link="${prefix}link_1"/>
+      <child link="${prefix}link_2"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${-pi / 2.0}" upper="${pi / 2.0}" effort="0" velocity="0"/>
+    </joint>
+
+    <link name="${prefix}link_3">
+      <inertial>
+        <origin xyz="0.002 ${link_3_inertial_y} 0.0059" rpy="0 0 0"/>
+        <mass value="${link_3_mass}"/>
+        <inertia ixx="${link_3_ixx}" ixy="0" ixz="0" iyy="${link_3_iyy}" iyz="0" izz="${link_3_izz}"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="${mesh_path}link_3_common_visual.dae"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <mesh filename="${mesh_path}link_3_common_collision.stl"/>
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.003257566 ${link_3_tube_y} -0.000750001" rpy="${pi / 2.0} 0 0"/>
+        <geometry>
+          <cylinder radius="0.008" length="${link_3_tube_length}"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <!-- Separate visual link keeps the tube material independent in RViz Humble. -->
+    <link name="${prefix}link_3_tube_visual">
+      <visual>
+        <origin xyz="-0.003257566 ${link_3_tube_y} -0.000750001" rpy="${pi / 2.0} 0 0"/>
+        <geometry>
+          <cylinder radius="0.008" length="${link_3_tube_length}"/>
+        </geometry>
+        <material name="mantis_carbon_fiber">
+          <color rgba="0.12 0.12 0.12 1"/>
+        </material>
+      </visual>
+    </link>
+    <joint name="${prefix}link_3_tube_visual_joint" type="fixed">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <parent link="${prefix}link_3"/>
+      <child link="${prefix}link_3_tube_visual"/>
+    </joint>
+
+    <joint name="${prefix}joint_3" type="revolute">
+      <origin xyz="0.236815132922094 0.0300023995170449 0" rpy="0 0 ${pi / 2.0}"/>
+      <parent link="${prefix}link_2"/>
+      <child link="${prefix}link_3"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${-pi / 4.0}" upper="${pi}" effort="0" velocity="0"/>
+    </joint>
+  </xacro:macro>
+</robot>

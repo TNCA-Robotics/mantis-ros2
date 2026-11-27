@@ -1,0 +1,19 @@
+# SI 单位；实机可按跟随带宽调整软阈值，硬阈值包含停止距离。
+joint_velocity: [0.35, 0.35, 0.35]
+joint_acceleration: [1.2, 1.2, 1.2]
+joint_jerk: [6.0, 6.0, 6.0]
+linear_speed: 0.05
+maximum_command_step: 0.01
+joint_soft_error: 0.15
+joint_hard_error: 0.35
+cartesian_soft_error: 0.08
+cartesian_hard_error: 0.18
+feedback_soft_timeout: 0.8
+feedback_hard_timeout: 1.5
+command_timeout: 0.60
+maximum_cycle_gap: 0.30
+computation_timeout: 0.60
+stationary_velocity: 0.08
+stationary_position: 0.005
+stationary_duration: 0.12
+settled_position_error: 0.08

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mantis_servo</name>
+  <version>1.1.0</version>
+  <description>Mantis independent reference arm, MoveIt Servo adapter, and controller session handover</description>
+  <maintainer email="wesley.cxw@outlook.com">Wesley Cui</maintainer>
+  <license>AGPL-3.0-or-later</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>eigen</depend><depend>ruckig</depend><depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend><depend>moveit_msgs</depend>
+  <depend>moveit_core</depend><depend>moveit_ros_planning</depend><depend>moveit_servo</depend><depend>pluginlib</depend>
+  <depend>control_msgs</depend><depend>geometry_msgs</depend><depend>diagnostic_msgs</depend>
+  <depend>sensor_msgs</depend><depend>trajectory_msgs</depend><depend>std_msgs</depend><depend>std_srvs</depend>
+  <depend>controller_manager_msgs</depend><depend>action_msgs</depend>
+  <exec_depend>mantis_bringup</exec_depend><exec_depend>mantis_moveit_config</exec_depend>
+  <exec_depend>ament_index_python</exec_depend><exec_depend>launch</exec_depend><exec_depend>launch_ros</exec_depend><exec_depend>python3-yaml</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend><test_depend>ament_cmake_test</test_depend>
+  <test_depend>python3-pytest</test_depend><test_depend>rclpy</test_depend><test_depend>mantis_sdk</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

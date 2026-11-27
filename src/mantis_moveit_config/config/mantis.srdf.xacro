@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<robot name="mantis" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="prefix" default="mantis_"/>
+  <xacro:arg name="gripper" default="gripper_a"/>
+  <xacro:property name="prefix" value="$(arg prefix)"/>
+  <xacro:property name="gripper" value="$(arg gripper)"/>
+  <group name="${prefix}arm">
+    <chain base_link="${prefix}base_link" tip_link="${prefix}tool_0"/>
+  </group>
+  <group name="${prefix}gripper">
+    <joint name="${prefix}gripper_joint"/>
+    <xacro:if value="${gripper == 'gripper_a'}">
+      <link name="${prefix}gripper_a_base_link"/>
+      <joint name="${prefix}gripper_a_left_finger_joint"/>
+      <joint name="${prefix}gripper_a_left_2_joint"/>
+      <joint name="${prefix}gripper_a_right_1_joint"/>
+      <joint name="${prefix}gripper_a_right_finger_joint"/>
+      <joint name="${prefix}gripper_a_right_2_joint"/>
+    </xacro:if>
+  </group>
+  <group_state name="ready" group="${prefix}arm">
+    <joint name="${prefix}joint_1" value="0"/>
+    <joint name="${prefix}joint_2" value="0"/>
+    <joint name="${prefix}joint_3" value="2.618"/>
+  </group_state>
+  <group_state name="closed" group="${prefix}gripper">
+    <joint name="${prefix}gripper_joint" value="0"/>
+  </group_state>
+  <group_state name="open" group="${prefix}gripper">
+    <!-- Gripper-A 张开参考位保留与底座的间隙，完整关节范围由 URDF 和碰撞检查约束。 -->
+    <joint name="${prefix}gripper_joint" value="${2.0 if gripper == 'gripper_a' else 1.5}"/>
+  </group_state>
+  <end_effector name="${prefix}end_effector" parent_link="${prefix}tool_0" group="${prefix}gripper" parent_group="${prefix}arm"/>
+</robot>

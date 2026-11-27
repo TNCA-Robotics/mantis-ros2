@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<robot name="mantis_legacy_gripper" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="mantis_legacy_gripper" params="parent prefix">
+    <link name="${prefix}gripper_link">
+      <inertial>
+        <origin xyz="0.029 0.0027 -0.00078" rpy="0 0 0"/>
+        <mass value="0.0028708"/>
+        <inertia ixx="5.23216e-07" ixy="0" ixz="0" iyy="1.82071e-06" iyz="0" izz="1.60231e-06"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="package://mantis_description/meshes/gripper/legacy_gripper.stl"/>
+        </geometry>
+        <material name="mantis_silver"/>
+      </visual>
+      <collision>
+        <geometry>
+          <mesh filename="package://mantis_description/meshes/gripper/legacy_gripper.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}gripper_joint" type="revolute">
+      <origin xyz="0.00008317 -0.006164 0.040367" rpy="${pi / 2.0} ${-pi / 2.0} 0"/>
+      <parent link="${parent}"/>
+      <child link="${prefix}gripper_link"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="0" upper="1.5" effort="0" velocity="0"/>
+    </joint>
+
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}tcp_joint" type="fixed">
+      <origin xyz="0.000750 -0.005258 0.104577" rpy="${-pi / 2.0} ${-pi / 2.0} 0"/>
+      <parent link="${parent}"/>
+      <child link="${prefix}tcp"/>
+    </joint>
+
+    <link name="${prefix}camera_bracket_mount_link"/>
+    <joint name="${prefix}camera_bracket_mount_joint" type="fixed">
+      <origin xyz="-0.07625 0.00221 0.06305" rpy="0 0 0"/>
+      <parent link="${prefix}tcp"/>
+      <child link="${prefix}camera_bracket_mount_link"/>
+    </joint>
+  </xacro:macro>
+</robot>

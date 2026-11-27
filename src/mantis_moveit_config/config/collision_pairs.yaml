@@ -1,0 +1,12 @@
+# 直接相邻关节与同一刚体内的碰撞对由 URDF 拓扑生成。
+# Gripper-A 闭链的第二连杆与指尖在实体上铰接，URDF 中以 mimic 支链表达。
+gripper_a:
+  - [gripper_a_left_2_link, gripper_a_left_finger_link]
+  - [gripper_a_right_2_link, gripper_a_right_finger_link]
+  # 两个第二连杆在同一轴心安装，齿轮接触属于夹爪传动。
+  - [gripper_a_left_2_link, gripper_a_right_2_link]
+  # gripper_joint=0 对应双指闭合接触。
+  - [gripper_a_left_finger_link, gripper_a_right_finger_link]
+legacy_gripper:
+  # 旧夹爪经无碰撞几何的 tool_0 挂在 link_3 末端，实体铰接接触需排除自碰撞。
+  - [link_3, gripper_link]

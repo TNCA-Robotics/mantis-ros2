@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<robot name="mantis" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="prefix" default="mantis_"/>
+  <xacro:arg name="link3" default="200"/>
+  <xacro:arg name="link3_insertion_mm" default="0.0"/>
+  <xacro:arg name="gripper" default="gripper_a"/>
+  <xacro:arg name="camera" default="orbbec_astra_stereo_s_u3"/>
+  <xacro:arg name="ros2_control" default="false"/>
+  <xacro:arg name="socket_path" default="/run/tnca-mantis/hardware.sock"/>
+  <xacro:arg name="simulation" default="false"/>
+  <xacro:arg name="session_ttl_ms" default="3000"/>
+  <xacro:arg name="command_timeout_ms" default="500"/>
+  <xacro:arg name="state_timeout_ms" default="1000"/>
+  <xacro:arg name="rpc_timeout_ms" default="3000"/>
+  <xacro:arg name="disable_torque_on_deactivate" default="false"/>
+
+  <xacro:include filename="$(find mantis_description)/urdf/mantis_macro.xacro"/>
+
+  <link name="world"/>
+
+  <xacro:load_mantis
+      parent="world"
+      prefix="$(arg prefix)"
+      link3="$(arg link3)"
+      link3_insertion_mm="$(arg link3_insertion_mm)"
+      gripper="$(arg gripper)"
+      camera="$(arg camera)">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </xacro:load_mantis>
+
+  <xacro:if value="$(arg ros2_control)">
+    <xacro:include filename="$(find mantis_description)/urdf/mantis.ros2_control.xacro"/>
+    <xacro:mantis_ros2_control
+        prefix="$(arg prefix)"
+        link3="$(arg link3)"
+        gripper="$(arg gripper)"
+        camera="$(arg camera)"
+        socket_path="$(arg socket_path)"
+        simulation="$(arg simulation)"
+        session_ttl_ms="$(arg session_ttl_ms)"
+        command_timeout_ms="$(arg command_timeout_ms)"
+        state_timeout_ms="$(arg state_timeout_ms)"
+        rpc_timeout_ms="$(arg rpc_timeout_ms)"
+        disable_torque_on_deactivate="$(arg disable_torque_on_deactivate)"/>
+  </xacro:if>
+</robot>

@@ -1,0 +1,188 @@
+<?xml version="1.0"?>
+<robot name="mantis_gripper_a" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="gripper_a_mesh" params="filename visual_filename visual_rpy:='0 0 0'">
+    <visual>
+      <origin xyz="0 0 0" rpy="${visual_rpy}"/>
+      <geometry>
+        <mesh filename="package://mantis_description/meshes/gripper/gripper_a/${visual_filename}"/>
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://mantis_description/meshes/gripper/gripper_a/${filename}"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <xacro:macro name="mantis_gripper_a" params="parent prefix">
+    <xacro:property name="gripper_a_contact_angle" value="${-1.545028039952}"/>
+
+    <link name="${prefix}gripper_a_base_link">
+      <inertial>
+        <origin xyz="-0.000770344058091253 0.00346935162761892 0.00903827421631628" rpy="0 0 0"/>
+        <mass value="0.0656632443481499"/>
+        <inertia ixx="3.7563725118433e-05" ixy="-1.27963870601662e-08" ixz="-5.16293402918069e-09" iyy="4.34941172230125e-05" iyz="-3.62236372868681e-07" izz="9.65023132997781e-06"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="package://mantis_description/meshes/gripper/gripper_a/gripper_a_base_visual.dae"/>
+        </geometry>
+        </visual>
+      <collision>
+        <geometry>
+          <mesh filename="package://mantis_description/meshes/gripper/gripper_a/gripper_a_base_collision.stl"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}gripper_a_mount_joint" type="fixed">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <parent link="${parent}"/>
+      <child link="${prefix}gripper_a_base_link"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_left_1_link">
+      <inertial>
+        <origin xyz="-1.71418435002124e-13 -0.0216000000033205 0.000749999904922034" rpy="0 0 0"/>
+        <mass value="0.000858996152380421"/>
+        <inertia ixx="1.7905223258682e-07" ixy="-1.27283024628287e-18" ixz="7.14785292375757e-22" iyy="1.0812491732213e-08" iyz="-7.86730495943586e-16" izz="1.89542600761891e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_left_1_collision.stl" visual_filename="gripper_a_left_1_visual.dae"/>
+    </link>
+
+    <joint name="${prefix}gripper_joint" type="revolute">
+      <origin xyz="0.0315 -0.0037176 0.030853" rpy="${-pi / 2.0} ${-pi / 2.0 - gripper_a_contact_angle} ${pi}"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}gripper_a_left_1_link"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="0" upper="2.15" effort="0" velocity="0"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_left_finger_link">
+      <inertial>
+        <origin xyz="0.0337541674393562 0.0229798691491989 0.00685999701607234" rpy="0 0 0"/>
+        <mass value="0.00745800617459505"/>
+        <inertia ixx="3.12664515869798e-07" ixy="-1.75254721137825e-07" ixz="-2.20201189189147e-13" iyy="7.03551277474242e-07" iyz="-1.76839251436324e-12" izz="7.55514683001412e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_left_finger_collision.stl" visual_filename="gripper_a_left_finger_visual.dae"/>
+    </link>
+
+    <joint name="${prefix}gripper_a_left_finger_joint" type="revolute">
+      <origin xyz="0 -0.0432 0" rpy="0 0 0"/>
+      <parent link="${prefix}gripper_a_left_1_link"/>
+      <child link="${prefix}gripper_a_left_finger_link"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="${-(gripper_a_contact_angle + 2.15)}" upper="${-gripper_a_contact_angle}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_joint" multiplier="-1" offset="${-gripper_a_contact_angle}"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_left_2_link">
+      <inertial>
+        <origin xyz="-2.28764112161772e-06 -0.00555415134868975 -0.00471331495008583" rpy="0 0 0"/>
+        <mass value="0.00322291299164735"/>
+        <inertia ixx="3.51126307170805e-07" ixy="5.25520657730327e-11" ixz="2.54502416821564e-14" iyy="7.79725362576436e-08" iyz="9.13553671156934e-14" izz="4.1438387322215e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_left_2_collision.stl" visual_filename="gripper_a_left_2_visual.dae"/>
+    </link>
+
+    <joint name="${prefix}gripper_a_left_2_joint" type="revolute">
+      <origin xyz="0.0105 -0.022218 0.051853" rpy="0 ${-pi / 2.0} ${pi / 2.0}"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}gripper_a_left_2_link"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="${gripper_a_contact_angle}" upper="${gripper_a_contact_angle + 2.15}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_joint" multiplier="1" offset="${gripper_a_contact_angle}"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_right_1_link">
+      <inertial>
+        <origin xyz="-1.44301237625655e-13 0.0216000000000019 0.00074999999999481" rpy="0 0 0"/>
+        <mass value="0.000858996152380419"/>
+        <inertia ixx="1.7905223258682e-07" ixy="1.12605848422574e-18" ixz="7.00251935381234e-23" iyy="1.08124917322129e-08" iyz="2.77591217213442e-20" izz="1.8954260076189e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_right_1_collision.stl" visual_filename="gripper_a_left_1_visual.dae" visual_rpy="0 0 ${pi}"/>
+    </link>
+
+    <joint name="${prefix}gripper_a_right_1_joint" type="revolute">
+      <origin xyz="-0.0315 -0.0037176 0.030853" rpy="0 ${-pi / 2.0} ${pi / 2.0}"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}gripper_a_right_1_link"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="${-(gripper_a_contact_angle + 2.15)}" upper="${-gripper_a_contact_angle}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_joint" multiplier="-1" offset="${-gripper_a_contact_angle}"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_right_finger_link">
+      <inertial>
+        <origin xyz="0.033482649889866 -0.022795046866723 0.00680910044221265" rpy="0 0 0"/>
+        <mass value="0.00751848497476932"/>
+        <inertia ixx="3.1288833926954e-07" ixy="1.7525220552886e-07" ixz="-8.22653803503741e-14" iyy="7.03775100874155e-07" iyz="-1.42947905369094e-12" izz="7.55894848243708e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_right_finger_collision.stl" visual_filename="gripper_a_right_finger_visual.dae"/>
+    </link>
+
+    <joint name="${prefix}gripper_a_right_finger_joint" type="revolute">
+      <origin xyz="0 0.0431999999997966 0" rpy="0 0 0"/>
+      <parent link="${prefix}gripper_a_right_1_link"/>
+      <child link="${prefix}gripper_a_right_finger_link"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="${gripper_a_contact_angle}" upper="${gripper_a_contact_angle + 2.15}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_joint" multiplier="1" offset="${gripper_a_contact_angle}"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_right_2_link">
+      <inertial>
+        <origin xyz="2.28764108975432e-06 0.00555415134665805 -0.00471331495007891" rpy="0 0 0"/>
+        <mass value="0.00322291299164736"/>
+        <inertia ixx="3.51126307170803e-07" ixy="5.25520680115697e-11" ixz="-2.54502428484698e-14" iyy="7.79725362576443e-08" iyz="-9.13552772440038e-14" izz="4.14383873222149e-07"/>
+      </inertial>
+      <xacro:gripper_a_mesh filename="gripper_a_right_2_collision.stl" visual_filename="gripper_a_left_2_visual.dae" visual_rpy="0 0 ${pi}"/>
+    </link>
+
+    <joint name="${prefix}gripper_a_right_2_joint" type="revolute">
+      <origin xyz="-0.0105 -0.022218 0.051853" rpy="0 ${-pi / 2.0} ${pi / 2.0}"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}gripper_a_right_2_link"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${gripper_a_contact_angle}" upper="${gripper_a_contact_angle + 2.15}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_joint" multiplier="1" offset="${gripper_a_contact_angle}"/>
+    </joint>
+
+    <link name="${prefix}gripper_a_gear_link">
+      <inertial>
+        <origin xyz="2.03142416163871e-05 -1.52150436702192e-05 -0.00499999999195886" rpy="0 0 0"/>
+        <mass value="0.00268633940453788"/>
+        <inertia ixx="9.15220918947803e-08" ixy="2.28145673293303e-10" ixz="-1.10654706542363e-16" iyy="9.16558359286708e-08" iyz="-6.39819001003788e-17" izz="1.71984846505661e-07"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <mesh filename="package://mantis_description/meshes/gripper/gripper_a/gripper_a_gear_visual.dae"/>
+        </geometry>
+        </visual>
+    </link>
+
+    <joint name="${prefix}gripper_a_gear_joint" type="revolute">
+      <origin xyz="0.0125 -0.022918 0.030949" rpy="0 ${-pi / 2.0} ${pi / 2.0}"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}gripper_a_gear_link"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${gripper_a_contact_angle}" upper="${gripper_a_contact_angle + 2.15}" effort="0" velocity="0"/>
+      <mimic joint="${prefix}gripper_a_left_2_joint" multiplier="1" offset="0"/>
+    </joint>
+
+    <!-- Gripper-A 共用相机支架机械安装基准，支架 -X 指向 gripper_a_base_link +Z。 -->
+    <link name="${prefix}camera_bracket_mount_link"/>
+    <joint name="${prefix}camera_bracket_mount_joint" type="fixed">
+      <origin xyz="0 0.01764 0.062003" rpy="0 ${pi / 2.0} 0"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}camera_bracket_mount_link"/>
+    </joint>
+
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}tcp_joint" type="fixed">
+      <origin xyz="0 -0.0104676 0.1254" rpy="0 0 0"/>
+      <parent link="${prefix}gripper_a_base_link"/>
+      <child link="${prefix}tcp"/>
+    </joint>
+  </xacro:macro>
+</robot>

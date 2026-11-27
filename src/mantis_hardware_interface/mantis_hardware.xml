@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<library path="mantis_hardware_interface">
+  <class name="mantis_hardware_interface/MantisSystem" type="mantis_hardware_interface::MantisSystem" base_class_type="hardware_interface::SystemInterface">
+    <description>Four-joint measured control system interface connecting to hardwared via libmantis_device.</description>
+  </class>
+</library>

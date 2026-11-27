@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mantis_kinematics_plugin</name>
+  <version>1.1.0</version>
+  <description>MoveIt kinematics plugin wrapping the Mantis 3-joint kinematics C ABI</description>
+  <maintainer email="wesley.cxw@outlook.com">Wesley Cui</maintainer>
+  <license>AGPL-3.0-or-later</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>moveit_core</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>mantis_sdk</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

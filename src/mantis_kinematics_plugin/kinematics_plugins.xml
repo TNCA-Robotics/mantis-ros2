@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<library path="mantis_kinematics_plugin">
+  <class name="mantis_kinematics_plugin/MantisKinematicsPlugin" type="mantis_kinematics_plugin::MantisKinematicsPlugin" base_class_type="kinematics::KinematicsBase">
+    <description>Provides 3-joint position IK and optional pose consistency checks via the libmantis_kinematics C ABI.</description>
+  </class>
+</library>

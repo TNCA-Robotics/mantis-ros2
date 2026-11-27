@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<library path="mantis_measured_joint_state_broadcaster">
+  <class name="mantis_hardware_interface/MeasuredJointStateBroadcaster" type="mantis_hardware_interface::MeasuredJointStateBroadcaster" base_class_type="controller_interface::ControllerInterface">
+    <description>Standard joint state broadcaster using hardwared measured sample timestamps while suppressing duplicate or invalid samples.</description>
+  </class>
+</library>

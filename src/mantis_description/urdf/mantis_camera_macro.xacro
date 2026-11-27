@@ -1,0 +1,135 @@
+<?xml version="1.0"?>
+<robot name="mantis_camera" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="mantis_camera" params="
+    parent
+    prefix
+    camera
+    include_d405_bracket
+    *origin">
+
+    <xacro:if value="${camera == 'orbbec_astra_stereo_s_u3'}">
+      <link name="${prefix}camera_mount_link">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="package://mantis_description/meshes/camera/orbbec_astra_stereo_s_u3_bracket_visual.stl"/>
+          </geometry>
+          <material name="mantis_silver"/>
+        </visual>
+        <collision>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="package://mantis_description/meshes/camera/orbbec_astra_stereo_s_u3_bracket_collision.stl"/>
+          </geometry>
+        </collision>
+      </link>
+      <joint name="${prefix}camera_mount_joint" type="fixed">
+        <xacro:insert_block name="origin"/>
+        <parent link="${parent}"/>
+        <child link="${prefix}camera_mount_link"/>
+      </joint>
+
+      <!-- 黑色后盖外表面为安装基准；DAE 已包含裸模块向前 0.0016 m 的偏移。默认光心 Z = 0.0016 + 0.010804 = 0.012404 m，仅施加一次安装偏移。 -->
+      <!-- 后贴面坐标：+X 为相机左侧，+Y 为支架上方，+Z 为镜头前方；外壳网格以此面为基准。 -->
+      <link name="${prefix}camera_contact_frame">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="package://mantis_description/meshes/camera/orbbec_astra_stereo_s_u3_camera_visual.dae"/>
+          </geometry>
+        </visual>
+        <collision>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="package://mantis_description/meshes/camera/orbbec_astra_stereo_s_u3_camera_collision.stl"/>
+          </geometry>
+        </collision>
+      </link>
+      <joint name="${prefix}camera_contact_joint" type="fixed">
+        <origin xyz="-0.007 0.03475 0" rpy="0 ${-pi / 2.0} 0"/>
+        <parent link="${prefix}camera_mount_link"/>
+        <child link="${prefix}camera_contact_frame"/>
+      </joint>
+
+      <!-- 后贴面到 Astra 深度投影光心（左 IR）的机械偏移（m），沿 camera_contact_frame 轴表达；光心 Z = 0.0016 + 0.010804 = 0.012404 m。 -->
+      <!-- USB-C 朝支架下方且原始图像正立时，body +X 指向前方，+Y 指向相机左侧，+Z 指向上方；内部 optical TF 由 mantis-vision 发布。 -->
+      <link name="${prefix}camera_link"/>
+      <joint name="${prefix}camera_link_joint" type="fixed">
+        <origin xyz="0.020 0.0 0.012404" rpy="${-pi / 2.0} ${-pi / 2.0} 0"/>
+        <parent link="${prefix}camera_contact_frame"/>
+        <child link="${prefix}camera_link"/>
+      </joint>
+    </xacro:if>
+
+    <xacro:if value="${camera == 'realsense_d405'}">
+      <xacro:if value="${include_d405_bracket}">
+        <link name="${prefix}camera_mount_link">
+          <visual>
+            <geometry>
+              <mesh filename="package://mantis_description/meshes/camera/d405_bracket_visual.stl"/>
+            </geometry>
+            <material name="mantis_silver"/>
+          </visual>
+          <collision>
+            <geometry>
+              <mesh filename="package://mantis_description/meshes/camera/d405_bracket_collision.stl"/>
+            </geometry>
+          </collision>
+        </link>
+        <joint name="${prefix}camera_mount_joint" type="fixed">
+          <xacro:insert_block name="origin"/>
+          <parent link="${parent}"/>
+          <child link="${prefix}camera_mount_link"/>
+        </joint>
+
+        <!-- 支架与 D405 外壳的实际贴面。 -->
+        <link name="${prefix}camera_contact_frame"/>
+        <joint name="${prefix}camera_contact_joint" type="fixed">
+          <origin xyz="-0.007 0.03475 0" rpy="0 ${-pi / 2.0} 0"/>
+          <parent link="${prefix}camera_mount_link"/>
+          <child link="${prefix}camera_contact_frame"/>
+        </joint>
+
+        <!-- D405 底部螺丝安装 frame，可作为 RealSense D405 宏的 parent。 -->
+        <link name="${prefix}d405_screw_link"/>
+        <joint name="${prefix}d405_screw_joint" type="fixed">
+          <origin xyz="-0.01535 0.01375 0" rpy="${pi / 2.0} 0 ${pi}"/>
+          <parent link="${prefix}camera_mount_link"/>
+          <child link="${prefix}d405_screw_link"/>
+        </joint>
+      </xacro:if>
+
+      <xacro:unless value="${include_d405_bracket}">
+        <link name="${prefix}camera_screw_frame"/>
+        <joint name="${prefix}camera_screw_joint" type="fixed">
+          <xacro:insert_block name="origin"/>
+          <parent link="${parent}"/>
+          <child link="${prefix}camera_screw_frame"/>
+        </joint>
+      </xacro:unless>
+
+      <xacro:property name="d405_parent" value="${prefix + ('d405_screw_link' if include_d405_bracket else 'camera_screw_frame')}"/>
+      <link name="${prefix}camera_link">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="package://mantis_description/meshes/camera/d405.stl"/>
+          </geometry>
+          <material name="mantis_silver"/>
+        </visual>
+        <collision>
+          <origin xyz="-0.0077 -0.009045 0" rpy="0 0 0"/>
+          <geometry>
+            <box size="0.023 0.04209 0.042"/>
+          </geometry>
+        </collision>
+      </link>
+      <joint name="${prefix}camera_link_joint" type="fixed">
+        <!-- Intel D405 官方宏中 bottom_screw_frame 到 camera_link 的机械偏移。 -->
+        <origin xyz="0.01085 0.009 0.021" rpy="0 0 0"/>
+        <parent link="${d405_parent}"/>
+        <child link="${prefix}camera_link"/>
+      </joint>
+    </xacro:if>
+  </xacro:macro>
+</robot>

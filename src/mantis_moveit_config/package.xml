@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mantis_moveit_config</name>
+  <version>1.1.0</version>
+  <description>Model-specific SRDF, collision matrix, planning parameters, and MoveIt launch entrypoints for Mantis</description>
+  <maintainer email="wesley.cxw@outlook.com">Wesley Cui</maintainer>
+  <license>AGPL-3.0-or-later</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <exec_depend>mantis_bringup</exec_depend>
+  <exec_depend>mantis_description</exec_depend>
+  <exec_depend>mantis_kinematics_plugin</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>moveit_planners_ompl</exec_depend>
+  <exec_depend>moveit_simple_controller_manager</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <test_depend>ament_cmake_test</test_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>moveit_core</test_depend>
+  <test_depend>srdfdom</test_depend>
+  <test_depend>urdf</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>moveit_msgs</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>shape_msgs</test_depend>
+  <test_depend>std_msgs</test_depend>
+  <test_depend>geometry_msgs</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

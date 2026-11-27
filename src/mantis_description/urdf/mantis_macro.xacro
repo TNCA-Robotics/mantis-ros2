@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<robot name="mantis" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="load_mantis" params="
+    parent
+    prefix:='mantis_'
+    link3:='200'
+    link3_insertion_mm:='0.0'
+    gripper:='gripper_a'
+    camera:='orbbec_astra_stereo_s_u3'
+    *origin">
+
+    <!-- 名义型号与每台设备的插入量均使用 mm，实际几何统一换算为 m。 -->
+    <xacro:property name="link3_effective_length" value="${(float(link3) - float(link3_insertion_mm)) / 1000.0}"/>
+    <xacro:include filename="$(find mantis_description)/urdf/arms/mantis_arm_macro.xacro"/>
+    <xacro:mantis_arm parent="${parent}" prefix="${prefix}" link3="${link3}" link3_effective_length="${link3_effective_length}">
+      <xacro:insert_block name="origin"/>
+    </xacro:mantis_arm>
+
+    <xacro:include filename="$(find mantis_description)/urdf/end_effectors/mantis_gripper_macro.xacro"/>
+    <xacro:mantis_gripper
+        parent="${prefix}link_3"
+        prefix="${prefix}"
+        link3_effective_length="${link3_effective_length}"
+        gripper="${gripper}"/>
+
+    <xacro:if value="${camera != 'none'}">
+      <xacro:include filename="$(find mantis_description)/urdf/mantis_camera_macro.xacro"/>
+      <xacro:mantis_camera
+          parent="${prefix}camera_bracket_mount_link"
+          prefix="${prefix}"
+          camera="${camera}"
+          include_d405_bracket="${gripper == 'gripper_a'}">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </xacro:mantis_camera>
+    </xacro:if>
+  </xacro:macro>
+</robot>

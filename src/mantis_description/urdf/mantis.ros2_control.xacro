@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="mantis_control_joint" params="name lower upper arm">
+    <joint name="${name}">
+      <command_interface name="position">
+        <param name="min">${lower}</param>
+        <param name="max">${upper}</param>
+      </command_interface>
+      <xacro:if value="${arm}">
+        <command_interface name="servo_position">
+          <param name="min">${lower}</param>
+          <param name="max">${upper}</param>
+        </command_interface>
+      </xacro:if>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="sample_time_sec"/>
+      <state_interface name="sample_time_nanosec"/>
+      <state_interface name="sample_number"/>
+      <state_interface name="state_valid"/>
+      <state_interface name="device_phase"/>
+      <state_interface name="device_mode"/>
+      <state_interface name="fault_code"/>
+      <state_interface name="simulation"/>
+      <state_interface name="sample_mono_seconds"/>
+      <state_interface name="hold_confirmed"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="mantis_ros2_control" params="prefix link3 gripper camera socket_path simulation:=false session_ttl_ms:=3000 command_timeout_ms:=500 state_timeout_ms:=1000 rpc_timeout_ms:=3000 disable_torque_on_deactivate:=false">
+    <ros2_control name="${prefix}system" type="system">
+      <hardware>
+        <plugin>mantis_hardware_interface/MantisSystem</plugin>
+        <param name="prefix">${prefix}</param>
+        <param name="link3">${link3}</param>
+        <param name="gripper">${gripper}</param>
+        <param name="camera">${camera}</param>
+        <param name="socket_path">${socket_path}</param>
+        <param name="simulation">${str(simulation).lower()}</param>
+        <param name="session_ttl_ms">${session_ttl_ms}</param>
+        <param name="command_timeout_ms">${command_timeout_ms}</param>
+        <param name="state_timeout_ms">${state_timeout_ms}</param>
+        <param name="rpc_timeout_ms">${rpc_timeout_ms}</param>
+        <param name="disable_torque_on_deactivate">${str(disable_torque_on_deactivate).lower()}</param>
+      </hardware>
+      <xacro:mantis_control_joint name="${prefix}joint_1" lower="${-pi}" upper="${pi}" arm="true"/>
+      <xacro:mantis_control_joint name="${prefix}joint_2" lower="${-pi / 2}" upper="${pi / 2}" arm="true"/>
+      <xacro:mantis_control_joint name="${prefix}joint_3" lower="${-pi / 4}" upper="${pi}" arm="true"/>
+      <xacro:mantis_control_joint name="${prefix}gripper_joint" lower="0" upper="${2.15 if gripper == 'gripper_a' else 1.5}" arm="false"/>
+    </ros2_control>
+  </xacro:macro>
+</robot>

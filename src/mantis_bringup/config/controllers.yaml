@@ -1,0 +1,48 @@
+/$(var instance_id)/controller_manager:
+  ros__parameters:
+    update_rate: 50
+    use_sim_time: false
+    joint_state_broadcaster:
+      type: mantis_hardware_interface/MeasuredJointStateBroadcaster
+    arm_trajectory_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+    gripper_controller:
+      type: position_controllers/GripperActionController
+    arm_servo_controller:
+      type: forward_command_controller/ForwardCommandController
+
+/$(var instance_id)/joint_state_broadcaster:
+  ros__parameters:
+    use_local_topics: true
+    joints: [$(var prefix)joint_1, $(var prefix)joint_2, $(var prefix)joint_3, $(var prefix)gripper_joint]
+    interfaces: [position, velocity, sample_time_sec, sample_time_nanosec, sample_number, state_valid, device_phase, device_mode, fault_code, simulation, sample_mono_seconds, hold_confirmed]
+
+/$(var instance_id)/arm_trajectory_controller:
+  ros__parameters:
+    joints: [$(var prefix)joint_1, $(var prefix)joint_2, $(var prefix)joint_3]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    state_publish_rate: 50.0
+    action_monitor_rate: 20.0
+    allow_partial_joints_goal: false
+    open_loop_control: false
+    constraints:
+      goal_time: 5.0
+      stopped_velocity_tolerance: 0.0
+      $(var prefix)joint_1: {trajectory: 0.0, goal: 0.0}
+      $(var prefix)joint_2: {trajectory: 0.0, goal: 0.0}
+      $(var prefix)joint_3: {trajectory: 0.0, goal: 0.0}
+
+/$(var instance_id)/gripper_controller:
+  ros__parameters:
+    joint: $(var prefix)gripper_joint
+    goal_tolerance: 0.08
+    max_effort: 0.0
+    allow_stalling: true
+    stall_velocity_threshold: 0.05
+    stall_timeout: 0.35
+
+/$(var instance_id)/arm_servo_controller:
+  ros__parameters:
+    joints: [$(var prefix)joint_1, $(var prefix)joint_2, $(var prefix)joint_3]
+    interface_name: servo_position

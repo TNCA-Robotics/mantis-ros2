@@ -1,0 +1,29 @@
+use_gazebo: false
+command_in_type: speed_units
+scale: {linear: 0.05, rotational: 0.2, joint: 0.35}
+publish_period: 0.02
+low_latency_mode: false
+command_out_type: trajectory_msgs/JointTrajectory
+publish_joint_positions: false
+publish_joint_velocities: true
+publish_joint_accelerations: false
+smoothing_filter_plugin_name: mantis_servo/PassthroughFilter
+is_primary_planning_scene_monitor: false
+incoming_command_timeout: 0.60
+num_outgoing_halt_msgs_to_publish: 0
+halt_all_joints_in_joint_mode: true
+halt_all_joints_in_cartesian_mode: true
+lower_singularity_threshold: 17.0
+hard_stop_singularity_threshold: 30.0
+# Humble 的奇异方向前瞻使用完整 Jacobian；对称阈值保证三维位置子空间的保守判定。
+leaving_singularity_threshold_multiplier: 1.0
+joint_limit_margin: 0.02
+cartesian_command_in_topic: ~/internal_twist
+joint_command_in_topic: ~/internal_joint
+joint_topic: servo_reference/reference_joint_states
+status_topic: ~/moveit_status
+command_out_topic: ~/moveit_velocity
+check_collisions: true
+collision_check_rate: 50.0
+self_collision_proximity_threshold: 0.001
+scene_collision_proximity_threshold: 0.01

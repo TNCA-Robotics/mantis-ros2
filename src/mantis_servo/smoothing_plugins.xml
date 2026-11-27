@@ -1,0 +1,5 @@
+<library path="mantis_servo_filter">
+  <class name="mantis_servo/PassthroughFilter" type="mantis_servo::PassthroughFilter" base_class_type="online_signal_smoothing::SmoothingBaseClass">
+    <description>Passthrough filter; Ruckig smoothing is handled by the reference layer while ServoCalcs retains velocity and safety scaling.</description>
+  </class>
+</library>
