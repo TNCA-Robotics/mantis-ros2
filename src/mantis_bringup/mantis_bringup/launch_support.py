@@ -60,12 +60,16 @@ def required_process(process, *, on_success=None):
     return RegisterEventHandler(OnProcessExit(target_action=process, on_exit=on_exit))
 
 
-def control_actions(description, identity, initial_controller="trajectory", on_ready=None):
-    """构造 ros2_control_node、robot_state_publisher 及控制器 spawner 动作；仅激活初始机械臂控制器，另一控制器以 inactive 加载。
+def control_actions(description, identity, initial_controller="trajectory", on_ready=None, socket_path="/run/tnca-mantis/hardware.sock"):
+    """构造常驻硬件状态桥接、硬件就绪等待门控及 ros2_control/控制器启动链。
 
-    Build ros2_control_node, robot_state_publisher, and controller spawner actions; activates only the initial arm controller and loads the other inactive.
+    Build the always-on hardware status/reboot monitor, readiness gate, and ros2_control/controller launch chain.
     """
     controllers = ParameterFile(str(Path(get_package_share_directory("mantis_bringup")) / "config/controllers.yaml"), allow_substs=True)
+    monitor = Node(package="mantis_hardware_interface", executable="mantis_hardware_monitor", name="hardware_monitor",
+                   namespace=identity, parameters=[{"socket_path": socket_path}], output="screen")
+    gate = Node(package="mantis_hardware_interface", executable="mantis_hardware_monitor", name="hardware_ready_gate",
+                namespace=identity, parameters=[{"socket_path": socket_path, "wait_ready_only": True}], output="screen")
     manager = Node(package="controller_manager", executable="ros2_control_node", namespace=identity,
                    parameters=[controllers, {"robot_description": description}], output="screen")
     publisher = Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=identity,
@@ -79,6 +83,7 @@ def control_actions(description, identity, initial_controller="trajectory", on_r
     inactive_spawner = Node(package="controller_manager", executable="spawner", namespace=identity,
                             arguments=[inactive, "--inactive", "--controller-manager", f"/{identity}/controller_manager"], output="screen")
 
-    return [required_process(manager), required_process(publisher),
-            required_process(spawner, on_success=[inactive_spawner] + (on_ready or [])),
-            required_process(inactive_spawner, on_success=[]), manager, publisher, spawner]
+    control_stack = [required_process(manager), required_process(publisher),
+                     required_process(spawner, on_success=[inactive_spawner] + (on_ready or [])),
+                     required_process(inactive_spawner, on_success=[]), manager, publisher, spawner]
+    return [required_process(monitor), required_process(gate, on_success=control_stack), monitor, gate]

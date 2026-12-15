@@ -1,13 +1,13 @@
-# SI 单位；实机可按跟随带宽调整软阈值，硬阈值包含停止距离。
+# SI 单位；针对教学级纯 P 总线舵机放宽跟随包络，避免重力静差误触发停机或冻结。
 joint_velocity: [0.35, 0.35, 0.35]
 joint_acceleration: [1.2, 1.2, 1.2]
 joint_jerk: [6.0, 6.0, 6.0]
 linear_speed: 0.05
 maximum_command_step: 0.01
-joint_soft_error: 0.15
-joint_hard_error: 0.35
-cartesian_soft_error: 0.08
-cartesian_hard_error: 0.18
+joint_soft_error: 0.18
+joint_hard_error: 0.55
+cartesian_soft_error: 0.035
+cartesian_hard_error: 0.22
 feedback_soft_timeout: 0.8
 feedback_hard_timeout: 1.5
 command_timeout: 0.60

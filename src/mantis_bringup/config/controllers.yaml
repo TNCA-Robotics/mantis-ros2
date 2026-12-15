@@ -15,7 +15,7 @@
   ros__parameters:
     use_local_topics: true
     joints: [$(var prefix)joint_1, $(var prefix)joint_2, $(var prefix)joint_3, $(var prefix)gripper_joint]
-    interfaces: [position, velocity, sample_time_sec, sample_time_nanosec, sample_number, state_valid, device_phase, device_mode, fault_code, simulation, sample_mono_seconds, hold_confirmed]
+    interfaces: [position, velocity, sample_time_sec, sample_time_nanosec, sample_number, state_valid, device_phase, device_mode, fault_code, simulation, sample_mono_seconds, hold_confirmed, commanded_position]
 
 /$(var instance_id)/arm_trajectory_controller:
   ros__parameters:
@@ -36,7 +36,7 @@
 /$(var instance_id)/gripper_controller:
   ros__parameters:
     joint: $(var prefix)gripper_joint
-    goal_tolerance: 0.08
+    goal_tolerance: 0.03
     max_effort: 0.0
     allow_stalling: true
     stall_velocity_threshold: 0.05

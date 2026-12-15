@@ -37,13 +37,26 @@ def test_link3_insertion(hardware, insertion):
     assert load_configuration(hardware)[0]["link3_insertion_mm"] == insertion
 
 
-@pytest.mark.parametrize("field,value", [("schema_version", True), ("link3", 150), ("link3", "200"), ("gripper", "unknown"), ("camera", "none"), ("simulation", "false"), ("startup_ready_pose_enabled", 1)])
+@pytest.mark.parametrize("field,value", [("schema_version", True), ("link3", 150), ("link3", "200"), ("gripper", "unknown"), ("camera", "none"), ("simulation", "false"), ("startup_ready_pose_enabled", 1), ("ready_pose", [0.0, 0.0, 2.0]), ("stow_pose", [0.0, -2.0, 3.07, 0.0]), ("stow_pose", [0.0, -1.5, 3.07, 2.5])])
 def test_reject_invalid_hardware(hardware, field, value):
     config = yaml.safe_load(hardware.read_text())
     config[field] = value
     hardware.write_text(yaml.safe_dump(config), encoding="utf-8")
     with pytest.raises(ValueError):
         load_configuration(hardware)
+
+
+def test_preset_poses_default_and_custom(hardware):
+    config = load_configuration(hardware)[0]
+    assert config["ready_pose"] == [0.0, 0.0, 2.356, 0.0]
+    assert config["stow_pose"] == [0.0, -1.50, 3.07, 0.0]
+    raw = yaml.safe_load(hardware.read_text())
+    raw["ready_pose"] = [0.0, -0.1, 2.4, 0.0]
+    raw["stow_pose"] = [0.0, -1.48, 3.05, 0.0]
+    hardware.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    loaded = load_configuration(hardware)[0]
+    assert loaded["ready_pose"] == [0.0, -0.1, 2.4, 0.0]
+    assert loaded["stow_pose"] == [0.0, -1.48, 3.05, 0.0]
 
 
 @pytest.mark.parametrize("identity", ["A", "../arm", "left/arm", "a" * 33])

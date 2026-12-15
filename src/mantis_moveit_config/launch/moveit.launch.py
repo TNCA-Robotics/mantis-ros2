@@ -38,7 +38,7 @@ def setup(context):
                       remappings=[("joint_states", "joint_state_broadcaster/joint_states"), ("tf", "/tf"), ("tf_static", "/tf_static")], output="screen")
     actions = instance_actions(identity, domain) + [required_process(move_group)]
     if value("start_control") == "true":
-        return actions + control_actions(description, identity, on_ready=[move_group])
+        return actions + control_actions(description, identity, on_ready=[move_group], socket_path=value("socket_path"))
     return actions + [move_group]
 
 

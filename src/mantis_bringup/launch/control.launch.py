@@ -35,7 +35,7 @@ def setup(context):
     value = lambda name: LaunchConfiguration(name).perform(context)
     hardware, identity, domain = load_configuration(value("hardware_file"), value("runtime_file"), value("instance_id"))
     description = robot_description(hardware, identity, value("socket_path"), {key: value(key) for key in CONTROL_OPTIONS})
-    return instance_actions(identity, domain) + control_actions(description, identity, value("initial_controller"))
+    return instance_actions(identity, domain) + control_actions(description, identity, value("initial_controller"), socket_path=value("socket_path"))
 
 
 def generate_launch_description():

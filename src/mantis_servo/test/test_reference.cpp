@@ -158,10 +158,24 @@ TEST(Reference, InvalidInputCannotChangeState)
 TEST(Reference, InitializationClampsSmallMeasuredLimitExcursions)
 {
   Reference r(limits());
-  ASSERT_NO_THROW(r.reset({2.04, -2.04, 0.}, Space::joint, kinematics));
+  ASSERT_NO_THROW(r.reset({2.10, -2.10, 0.}, Space::joint, kinematics));
   EXPECT_DOUBLE_EQ(r.state().position[0], 2.);
   EXPECT_DOUBLE_EQ(r.state().position[1], -2.);
-  EXPECT_THROW(r.reset({2.06, 0., 0.}, Space::joint, kinematics), std::invalid_argument);
+  EXPECT_THROW(r.reset({2.30, 0., 0.}, Space::joint, kinematics), std::invalid_argument);
+}
+TEST(Reference, CanMoveAwayFromJointLimitWithoutBeingBlocked)
+{
+  auto l = limits();
+  Reference r(l);
+  // 起点位于下限边界外一点点（自动钳位到 -2.0），向正方向脱离限位必须立刻放行。
+  ASSERT_NO_THROW(r.reset({-2.08, 0., 0.}, Space::joint, kinematics));
+  EXPECT_DOUBLE_EQ(r.state().position[0], -2.);
+  Joints actual = r.state().position;
+  for (int tick = 0; tick < 30; ++tick) {
+    ASSERT_EQ(r.step(Vector(0.1, 0., 0.), actual, kinematics, clear), StepResult::advanced) << r.reason();
+    actual = r.state().position;
+  }
+  EXPECT_GT(r.state().position[0], -1.96);
 }
 TEST(Reference, StaticContactDoesNotFaultAnAlreadyStoppedReference)
 {

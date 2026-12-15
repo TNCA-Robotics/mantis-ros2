@@ -24,6 +24,7 @@
       <state_interface name="simulation"/>
       <state_interface name="sample_mono_seconds"/>
       <state_interface name="hold_confirmed"/>
+      <state_interface name="commanded_position"/>
     </joint>
   </xacro:macro>
 

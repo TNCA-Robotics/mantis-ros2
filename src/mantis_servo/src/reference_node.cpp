@@ -339,7 +339,7 @@ private:
    * @return true when Servo is active, trajectory control is inactive, servo_position is claimed, and both query results are younger than 2 s.
    */
   bool owned(double now) const
-  {return now - controllers_time_ < 2. && now - interfaces_time_ < 2. && servo_active_ && !trajectory_active_ && servo_claims_;}
+  {return now - controllers_time_ < 3.5 && now - interfaces_time_ < 3.5 && servo_active_ && !trajectory_active_ && servo_claims_;}
   /**
    * @brief 判断参考和实测反馈是否已满足停止交接条件。
    * @param now 当前单调时刻，单位为 s。
@@ -548,8 +548,13 @@ private:
     switch_request_ = switch_client_->async_send_request(req, [this, enter, fault_stop, generation](rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedFuture future) {
       if (generation != switch_generation_) {return;}
       switch_pending_ = false;
-      if (!future.get()->ok) {fail("Controller Manager rejected mode switch"); return;}
+      if (!future.get()->ok) {
+        if (!fault_stop) {fail("Controller Manager rejected mode switch");}
+        return;
+      }
       switch_finished_ = mono();
+      // 停用 Servo 成功后先清除本地旧标记，避免下一轮 list_controllers 返回前重复发送无效停用请求。
+      if (!enter) {servo_active_ = false; servo_inactive_ = true;}
       if (!enter && !fault_stop) {state_ = State::switching;}
       manage();
     }).request_id;
@@ -567,12 +572,12 @@ private:
     const double t = mono();
     const bool transitioning = state_ == State::starting || state_ == State::switching ||
       (state_ == State::braking && exit_requested_) || switch_pending_;
-    if (!transitioning && t - last_manage_ < 0.20) {return;}
+    if (!transitioning && t - last_manage_ < 0.25) {return;}
     last_manage_ = t;
     // 只读请求可以在超时后重新查询；移除旧回调，避免服务重启后永久等待或积累请求。
-    if (list_pending_ && t - list_started_ > 2.) {list_client_->remove_pending_request(list_request_); list_pending_ = false;}
-    if (interfaces_pending_ && t - interfaces_started_ > 2.) {interfaces_client_->remove_pending_request(interfaces_request_); interfaces_pending_ = false;}
-    if (scene_pending_ && t - scene_started_ > 2.) {scene_client_->remove_pending_request(scene_request_); scene_pending_ = false;}
+    if (list_pending_ && t - list_started_ > 3.) {list_client_->remove_pending_request(list_request_); list_pending_ = false;}
+    if (interfaces_pending_ && t - interfaces_started_ > 3.) {interfaces_client_->remove_pending_request(interfaces_request_); interfaces_pending_ = false;}
+    if (scene_pending_ && t - scene_started_ > 3.) {scene_client_->remove_pending_request(scene_request_); scene_pending_ = false;}
     if (!list_pending_ && list_client_->service_is_ready()) {
       list_pending_ = true; list_started_ = t;
       list_request_ = list_client_->async_send_request(std::make_shared<controller_manager_msgs::srv::ListControllers::Request>(), [this](rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedFuture future) {
@@ -610,8 +615,8 @@ private:
       ++switch_generation_;
       fail("Mode switch timed out; continuing to verify hardware interfaces and stop");
     }
-    if ((state_ == State::fault || state_ == State::inactive) && servo_active_ && !switch_pending_) {
-      // 重启遇到活动 Servo 时先释放旧接口，不恢复旧参考或输入。
+    if ((state_ == State::fault || state_ == State::inactive) && servo_active_ && !switch_pending_ && controllers_time_ > switch_finished_) {
+      // 重启遇到活动 Servo 时先释放旧接口，不恢复旧参考或输入；仅基于上次切换后的新鲜控制器列表重发。
       switch_controllers(false, true);
     }
     if (state_ == State::fault && !switch_pending_ && !servo_active_ && arm_released_ &&
@@ -670,6 +675,23 @@ private:
    * @param path Time-ordered J1~J3 path.
    * @return true when every interpolated sample is safe.
    */
+  static double collision_penetration(const planning_scene_monitor::LockedPlanningSceneRO & scene, const moveit::core::RobotState & state)
+  {
+    collision_detection::CollisionRequest req;
+    req.contacts = true;
+    req.max_contacts = 20;
+    collision_detection::CollisionResult res;
+    scene->checkCollision(req, res, state);
+    if (!res.collision) {return 0.;}
+    double max_depth = 1e-6;
+    for (const auto & pair : res.contacts) {
+      for (const auto & contact : pair.second) {
+        if (std::isfinite(contact.depth) && contact.depth > max_depth) {max_depth = contact.depth;}
+      }
+    }
+    return max_depth;
+  }
+
   bool path_safe(const std::vector<Joints> & path)
   {
     if (!scene_ready_ || path.empty()) {return false;}
@@ -679,9 +701,14 @@ private:
     candidate.setVariablePosition(prefix_ + "gripper_joint", gripper_);
     Eigen::Isometry3d actual_pose; Jacobian ignored;
     if (!fk_(feedback_.position(), actual_pose, ignored)) {return false;}
-    auto previous = feedback_.position();
+    // 从已界定的参考起点而非可能略超软限位的实测位置开始检查，避免停在限位附近时把反向退出一并拦死。
+    auto previous = path.front();
+    candidate.setJointGroupPositions(group_, previous.data()); candidate.update();
+    const double start_depth = collision_penetration(scene, candidate);
+    const bool start_colliding = start_depth > 0.;
     size_t count = 0;
-    for (const auto & end : path) {
+    for (size_t idx = 0; idx < path.size(); ++idx) {
+      const auto & end = path[idx];
       double distance = 0;
       for (size_t i = 0; i < 3; ++i) {distance = std::max(distance, std::abs(end[i] - previous[i]));}
       const int samples = std::max(1, static_cast<int>(std::ceil(distance / 0.005)));
@@ -690,11 +717,18 @@ private:
         Joints q;
         for (size_t i = 0; i < 3; ++i) {q[i] = previous[i] + (end[i] - previous[i]) * s / samples;}
         candidate.setJointGroupPositions(group_, q.data()); candidate.update();
-        if (!candidate.satisfiesBounds(group_) || scene->isStateColliding(candidate)) {return false;}
+        if (!candidate.satisfiesBounds(group_)) {return false;}
+        if (!start_colliding && scene->isStateColliding(candidate)) {return false;}
         const auto pose = candidate.getGlobalLinkTransform(frame_).inverse() * candidate.getGlobalLinkTransform(tcp_);
         if ((pose.translation() - actual_pose.translation()).norm() > limits_.cartesian_hard) {return false;}
       }
       previous = end;
+    }
+    if (start_colliding) {
+      candidate.setJointGroupPositions(group_, path.back().data()); candidate.update();
+      const double end_depth = collision_penetration(scene, candidate);
+      // 起点已在碰撞边沿时，允许能够脱离碰撞或严格减小穿透深度的反向退出路径。
+      return end_depth == 0. || end_depth < start_depth - 1e-5;
     }
     return true;
   }
@@ -752,7 +786,7 @@ private:
       if (!feedback_.fresh(t, feedback_hard_)) {fail("Measured feedback stale; freezing reference and releasing Servo controller");}
       else if (!owned(t) || device_mode_ != 2 || device_phase_ != 6) {
         if (ownership_lost_since_ == 0) {ownership_lost_since_ = t;}
-        if (t - ownership_lost_since_ > 0.5) {fail("Servo controller, interface ownership, or device control state lost");}
+        if (t - ownership_lost_since_ > 1.5) {fail("Servo controller, interface ownership, or device control state lost");}
         else {begin_stop("Waiting for control interface observation recovery");}
       }
       else {ownership_lost_since_ = 0;}
@@ -767,7 +801,27 @@ private:
           robot_->setJointGroupPositions(group_, reference_->state().position.data());
           robot_->setVariablePosition(prefix_ + "gripper_joint", gripper_); robot_->update();
           Joints velocity;
-          if (!adapter_->evaluate(*robot_, reference_->space(), command, collision_scale_, velocity)) {begin_stop("MoveIt Servo produced no valid output"); command.setZero();}
+          double effective_scale = collision_scale_;
+          if (effective_scale < 0.1 && command.norm() > 1e-12 && scene_ready_) {
+            // 标量碰撞缩放会把所有方向一并归零；若用户沿远离障碍/脱离碰撞方向点动，允许低速安全退出。
+            Joints probe_vel;
+            if (adapter_->evaluate(*robot_, reference_->space(), command, 1.0, probe_vel)) {
+              planning_scene_monitor::LockedPlanningSceneRO scene(psm_);
+              moveit::core::RobotState cur(scene->getCurrentState());
+              cur.setVariablePosition(prefix_ + "gripper_joint", gripper_);
+              cur.setJointGroupPositions(group_, reference_->state().position.data()); cur.update();
+              moveit::core::RobotState nxt(cur);
+              Joints q_probe = reference_->state().position;
+              for (size_t i = 0; i < 3; ++i) {q_probe[i] = std::clamp(q_probe[i] + 0.02 * probe_vel[i], limits_.lower[i], limits_.upper[i]);}
+              nxt.setJointGroupPositions(group_, q_probe.data()); nxt.update();
+              const double d0 = collision_penetration(scene, cur);
+              const double d1 = collision_penetration(scene, nxt);
+              const bool escaping = (d0 > 0. && (d1 == 0. || d1 < d0 - 1e-5)) ||
+                (d0 == 0. && d1 == 0. && scene->distanceToCollision(nxt) > scene->distanceToCollision(cur) + 1e-4);
+              if (escaping) {effective_scale = 0.35;}
+            }
+          }
+          if (!adapter_->evaluate(*robot_, reference_->space(), command, effective_scale, velocity)) {begin_stop("MoveIt Servo produced no valid output"); command.setZero();}
           else {command = Eigen::Map<const Vector>(velocity.data()); if (reference_->space() == Space::cartesian) {command = j * command;}}
         }
         const auto result = reference_->step(command, feedback_.position(), fk_, [this](const auto & path) {return path_safe(path);});

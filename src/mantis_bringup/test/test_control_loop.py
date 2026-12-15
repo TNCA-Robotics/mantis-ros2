@@ -16,8 +16,10 @@ from rclpy.action import ActionClient
 from control_msgs.action import FollowJointTrajectory, GripperCommand
 from control_msgs.msg import DynamicJointState, JointTolerance
 from controller_manager_msgs.srv import ListControllers, ListHardwareInterfaces, SwitchController
+from diagnostic_msgs.msg import DiagnosticArray
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64MultiArray
+from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 
@@ -203,6 +205,118 @@ def test_control_loop(tmp_path, link3, legacy, identity, torque_enabled):
             rclpy.spin_once(node, timeout_sec=0.01)
         assert len(states) == count
         assert observer.state().phase in (pb.HOLD, pb.FAULT, pb.DISCONNECTED)
+    except Exception:
+        control_log.flush()
+        daemon_log.flush()
+        print((tmp_path / "control.log").read_text())
+        print((tmp_path / "hardwared.log").read_text())
+        raise
+    finally:
+        if node:
+            node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+        if observer:
+            observer.socket.close()
+        for process in reversed(processes):
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGINT)
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=3)
+        firmware.close()
+        control_log.close()
+        daemon_log.close()
+        runtime.cleanup()
+
+
+def test_unpowered_fault_stays_alive_and_recovers_after_reboot(tmp_path):
+    """未接 12V 锁存时 control-core 保持常驻、通过纯 ROS 话题上报故障，并在 ROS 软重启后自动拉起 ros2_control。"""
+    sdk = Path(os.environ["MANTIS_SDK_TEST_SOURCE"]).resolve()
+    sys.path.insert(0, str(sdk / "tests"))
+    from fake_firmware import Firmware
+    sys.path.insert(0, os.environ["MANTIS_TEST_PROTO_PYTHON_PATH"])
+    pb = importlib.import_module("hardware_pb2")
+
+    class Wait12VFirmware(Firmware):
+        def __init__(self):
+            super().__init__(legacy=False, pending=True)
+            self.startup = 3
+            self.invalid = True
+            self.phase_text = "wait 12v"
+            self.fault_text = "wait 12v"
+            self.voltage = 0.2
+
+        def detailed(self):
+            d = super().detailed()
+            d["phase"] = self.phase_text
+            d["fault"] = self.fault_text
+            d["voltage_v"] = self.voltage
+            return d
+
+        def handle(self, c):
+            if c.get("T") == 600:
+                self.commands.append(c)
+                self.startup = 2
+                self.invalid = False
+                self.pending = True
+                self.phase_text = "ready"
+                self.fault_text = "none"
+                self.voltage = 12.1
+                return b'{"T":600,"ok":true,"code":"OK"}\r\n'
+            return super().handle(c)
+
+    firmware = Wait12VFirmware()
+    hardware = tmp_path / "hardware.yaml"
+    hardware.write_text("schema_version: 1\nlink3: 200\ngripper: gripper_a\ncamera: orbbec_astra_stereo_s_u3\nstartup_ready_pose_enabled: false\nsimulation: true\n", encoding="utf-8")
+    import tempfile
+    runtime = tempfile.TemporaryDirectory(prefix="mantis-unpowered-")
+    socket_path = Path(runtime.name) / "hardware.sock"
+    processes = []
+    observer = None
+    node = None
+    daemon_log = (tmp_path / "hardwared.log").open("w+")
+    control_log = (tmp_path / "control.log").open("w+")
+    try:
+        processes.append(subprocess.Popen([os.environ["MANTIS_HARDWARED"], "--serial", firmware.path, "--socket", str(socket_path), "--hardware", str(hardware)], stdout=daemon_log, stderr=subprocess.STDOUT, start_new_session=True))
+        wait_for(socket_path.exists)
+        observer = Observer(socket_path, pb)
+        wait_for(lambda: observer.state().phase == pb.FAULT)
+        env = dict(os.environ, ROS_DOMAIN_ID="92", ROS_LOCALHOST_ONLY="1")
+        os.environ.update(ROS_DOMAIN_ID="92", ROS_LOCALHOST_ONLY="1")
+        rclpy.init()
+        node = rclpy.create_node("unpowered_recovery_test", namespace="mantis")
+        monitor_msgs = []
+        node.create_subscription(DiagnosticArray, "/mantis/hardware_monitor/status", lambda m: monitor_msgs.append(m), 10)
+        control_proc = subprocess.Popen(["ros2", "launch", "mantis_bringup", "control.launch.py", f"hardware_file:={hardware}", f"socket_path:={socket_path}", "instance_id:=mantis"], env=env, stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
+        processes.append(control_proc)
+
+        def fault_reported():
+            if not monitor_msgs or not monitor_msgs[-1].status:
+                return False
+            kv = {v.key: v.value for v in monitor_msgs[-1].status[0].values}
+            return kv.get("connected") == "true" and kv.get("firmware_startup") == "3" and kv.get("firmware_phase") == "wait 12v" and kv.get("reboot_supported") == "true"
+
+        wait_for(fault_reported, 15, node)
+        assert control_proc.poll() is None, "control-core should stay alive waiting for 12V instead of crashing"
+
+        reboot_client = node.create_client(Trigger, "/mantis/hardware_monitor/reboot")
+        assert reboot_client.wait_for_service(timeout_sec=10)
+        reply = await_result(reboot_client.call_async(Trigger.Request()), node, 10)
+        assert reply.success, reply.message
+        assert any(c.get("T") == 600 for c in firmware.commands)
+
+        listing = node.create_client(ListControllers, "/mantis/controller_manager/list_controllers")
+        assert listing.wait_for_service(timeout_sec=20)
+
+        def controllers_ready():
+            result = await_result(listing.call_async(ListControllers.Request()), node)
+            status = {c.name: c.state for c in result.controller}
+            return status.get("arm_trajectory_controller") == "active" and status.get("gripper_controller") == "active"
+
+        wait_for(controllers_ready, 20, node)
     except Exception:
         control_log.flush()
         daemon_log.flush()

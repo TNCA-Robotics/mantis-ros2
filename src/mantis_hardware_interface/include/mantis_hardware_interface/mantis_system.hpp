@@ -330,6 +330,7 @@ private:
   std::array<std::string, 4> names_;             ///< J1、J2、J3、夹爪的实例化关节名。<br> Instance-prefixed joint names for J1, J2, J3, and the gripper.
   std::array<double, 4> position_;               ///< 四关节实测位置，单位为 rad。<br> Measured positions for four joints in rad.
   std::array<double, 4> velocity_;               ///< 四关节实测速度，单位为 rad/s。<br> Measured velocities for four joints in rad/s.
+  std::array<double, 4> commanded_position_;     ///< 当前有效保持中的四关节指令目标（无效时为 NaN），单位为 rad。<br> Actively held four-joint commanded targets (NaN when unavailable), in rad.
   std::array<double, 4> command_;                ///< trajectory position 命令，单位为 rad。<br> Trajectory position commands in rad.
   std::array<double, 4> servo_command_;          ///< Servo position 命令；前三项有效，单位为 rad。<br> Servo position commands; first three entries are used, in rad.
   std::array<double, 4> lower_;                  ///< URDF 与设备交集后的关节下限，单位为 rad。<br> Joint lower bounds from the URDF/device intersection in rad.
@@ -337,8 +338,21 @@ private:
   std::array<double, 4> held_target_{};          ///< Servo 退出后供轨迹保持继承的目标。<br> Target inherited by trajectory holding after Servo exit.
   std::array<double, 4> hold_anchor_{};          ///< 判断轨迹控制器是否接管旧保持目标的命令锚点。<br> Command anchor used to detect trajectory takeover from an inherited hold target.
   std::array<double, 4> startup_anchor_{};       ///< 首次控制器激活前的实测启动锚点。<br> Measured startup anchor before the first controller activation.
+  std::array<double, 3> arm_startup_hold_{};     ///< 仅夹爪先动时锁存的臂部最新实测保持位。<br> Latched fresh arm hold position when only the gripper moves first after startup.
+  double gripper_startup_hold_{0.0};             ///< 仅臂部先动时锁存的夹爪最新实测保持位。<br> Latched fresh gripper hold position when only the arm moves first after startup.
+  std::array<double, 3> arm_recovery_anchor_{};  ///< 故障恢复后屏蔽臂部控制器残留旧目标的锚点。<br> Anchor used after fault recovery to suppress stale arm controller targets.
+  std::array<double, 3> arm_recovery_hold_{};    ///< 故障恢复瞬间记录的臂部实测保持位。<br> Measured arm hold position captured upon fault recovery.
+  double gripper_recovery_anchor_{0.0};          ///< 故障恢复后屏蔽夹爪控制器残留旧目标的锚点。<br> Anchor used after fault recovery to suppress stale gripper controller targets.
+  double gripper_recovery_hold_{0.0};            ///< 故障恢复瞬间记录的夹爪实测保持位。<br> Measured gripper hold position captured upon fault recovery.
   bool hold_latched_{false};                     ///< 是否继续输出继承的机械臂保持目标。<br> Whether the inherited arm hold target remains latched.
-  bool startup_idle_{false};                     ///< 是否在等待首次真实控制器运动意图。<br> Whether the system is waiting for the first real controller motion intent.
+  bool arm_startup_idle_{false};                 ///< 启动后臂部是否在等待首次真实运动意图。<br> Whether the arm group is waiting for its first real motion intent after startup.
+  bool arm_startup_hold_latched_{false};         ///< 启动空闲期间是否已锁存臂部静态保持目标。<br> Whether the arm startup hold target has been latched.
+  bool gripper_startup_idle_{false};             ///< 启动后夹爪是否在等待首次真实运动意图。<br> Whether the gripper is waiting for its first real motion intent after startup.
+  bool gripper_startup_hold_latched_{false};     ///< 启动空闲期间是否已锁存夹爪静态保持目标。<br> Whether the gripper startup hold target has been latched.
+  bool arm_recovery_idle_{false};                ///< 故障恢复后臂部是否在等待真正的新命令。<br> Whether the arm group is awaiting a genuinely new command after recovery.
+  bool arm_recovery_anchor_captured_{false};     ///< 是否已捕获故障恢复后臂部控制器的残留旧目标。<br> Whether the stale post-recovery arm command has been captured.
+  bool gripper_recovery_idle_{false};            ///< 故障恢复后夹爪是否在等待真正的新命令。<br> Whether the gripper is awaiting a genuinely new command after recovery.
+  bool gripper_recovery_anchor_captured_{false}; ///< 是否已捕获故障恢复后夹爪控制器的残留旧目标。<br> Whether the stale post-recovery gripper command has been captured.
   double gripper_cmd_{0.0};                      ///< 当前已斜坡化夹爪命令，单位为 rad。<br> Current ramped gripper command in rad.
   double last_gripper_desired_{0.0};             ///< 上周期控制器请求的夹爪终态，单位为 rad。<br> Gripper endpoint requested by the controller in the previous cycle, in rad.
   double gripper_hold_anchor_{0.0};              ///< 夹爪取消/冻结识别锚点，单位为 rad。<br> Gripper cancellation/freeze detection anchor in rad.

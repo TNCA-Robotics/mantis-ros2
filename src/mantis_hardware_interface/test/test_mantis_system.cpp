@@ -234,7 +234,7 @@ hardware_interface::HardwareInfo make_info(const std::string & path)
       hardware_interface::InterfaceInfo interface; interface.name = name;
       interface.min = lower[i]; interface.max = upper[i]; joint.command_interfaces.push_back(interface);
     }
-    for (const auto & name : {"position", "velocity", "sample_time_sec", "sample_time_nanosec", "sample_number", "state_valid", "device_phase", "device_mode", "fault_code", "simulation", "sample_mono_seconds", "hold_confirmed"}) {
+    for (const auto & name : {"position", "velocity", "sample_time_sec", "sample_time_nanosec", "sample_number", "state_valid", "device_phase", "device_mode", "fault_code", "simulation", "sample_mono_seconds", "hold_confirmed", "commanded_position"}) {
       hardware_interface::InterfaceInfo interface; interface.name = name; joint.state_interfaces.push_back(interface);
     }
     info.joints.push_back(joint);
@@ -247,6 +247,9 @@ const rclcpp::Time TIME(0);
 const rclcpp::Duration PERIOD = rclcpp::Duration::from_seconds(0.02);
 const std::vector<std::string> ARM = {"mantis_joint_1/position", "mantis_joint_2/position", "mantis_joint_3/position"};
 const std::vector<std::string> SERVO = {"mantis_joint_1/servo_position", "mantis_joint_2/servo_position", "mantis_joint_3/servo_position"};
+const std::vector<std::string> ALL = {
+  "mantis_joint_1/position", "mantis_joint_2/position", "mantis_joint_3/position",
+  "mantis_gripper_joint/position"};
 
 class HardwareTest : public ::testing::Test
 {
@@ -505,8 +508,119 @@ TEST_F(HardwareTest, FeedbackAndIpcReconnectRecoverWithoutRecreatingHardware)
 }
 TEST_F(HardwareTest, ActivationClampsSmallMeasuredLimitExcursion)
 {
-  daemon.change([&] {daemon.state.set_position(3, -0.04);});
+  daemon.change([&] {
+    daemon.state.set_position(1, -1.66);
+    daemon.state.set_position(3, -0.04);
+  });
   activate();
   auto commands = hardware.export_command_interfaces();
+  // J1~J3 各导出 position 与 servo_position 两个接口，因此 joint_2/position 位于索引 2。
+  EXPECT_NEAR(commands[2].get_value(), -M_PI / 2.0, 1e-6);
   EXPECT_DOUBLE_EQ(commands.back().get_value(), 0.);
+}
+
+TEST_F(HardwareTest, RecoverySuppressesStaleControllerHoldTargetUntilNewCommand)
+{
+  activate(); start_arm();
+  auto commands = hardware.export_command_interfaces();
+  auto states = hardware.export_state_interfaces();
+  // 先触发可恢复故障，再模拟控制器在恢复后的每个周期继续写回故障前旧保持目标 0.9。
+  daemon.change([&] {daemon.state.set_valid(false);});
+  std::this_thread::sleep_for(20ms);
+  hardware.read(TIME, PERIOD); hardware.write(TIME, PERIOD);
+  ASSERT_EQ(states[5].get_value(), 0.);
+  daemon.change([&] {
+    daemon.zero_wall = true; daemon.state.set_valid(true);
+    daemon.state.mutable_fault()->set_code(ipc::STALE_COMMAND);
+    daemon.state.set_phase(ipc::HOLD);
+    daemon.written_targets.clear();
+  });
+  bool recovered = false;
+  for (int i = 0; i < 300; ++i) {
+    hardware.read(TIME, PERIOD);
+    commands[0].set_value(0.9);
+    hardware.write(TIME, PERIOD);
+    if (states[5].get_value() == 1.) {recovered = true; break;}
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_TRUE(recovered);
+  // 故障恢复后即使控制器持续写回旧保持目标 0.9，底层也绝不能把 0.9 下发给舵机。
+  for (int i = 0; i < 5; ++i) {
+    hardware.read(TIME, PERIOD);
+    commands[0].set_value(0.9);
+    hardware.write(TIME, PERIOD);
+  }
+  std::this_thread::sleep_for(20ms);
+  daemon.change([&] {EXPECT_EQ(std::count(daemon.written_targets.begin(), daemon.written_targets.end(), 0.9), 0);});
+  // 单独操作夹爪只解除夹爪屏蔽，绝不能连带放出臂部的残留旧目标 0.9。
+  commands.back().set_value(0.8);
+  hardware.write(TIME, PERIOD);
+  std::this_thread::sleep_for(20ms);
+  daemon.change([&] {EXPECT_EQ(std::count(daemon.written_targets.begin(), daemon.written_targets.end(), 0.9), 0);});
+  // 只有臂部控制器真正发出新命令（例如 0.45）时才解除臂部屏蔽并下发。
+  commands[0].set_value(0.45);
+  hardware.write(TIME, PERIOD);
+  ASSERT_TRUE(daemon.wait([&] {return std::count(daemon.written_targets.begin(), daemon.written_targets.end(), 0.45) > 0;}));
+}
+
+TEST_F(HardwareTest, StartupGripperMoveDoesNotReleaseStaleArmStartupAnchor)
+{
+  const std::vector<std::string> GRIPPER = {"mantis_gripper_joint/position"};
+  daemon.change([&] {daemon.state.set_position(2, 2.039);});
+  activate();
+  // 模拟真实 spawner 分步先激活臂部控制器、再激活夹爪控制器。
+  ASSERT_EQ(hardware.prepare_command_mode_switch(ARM, {}), Return::OK);
+  ASSERT_EQ(hardware.perform_command_mode_switch(ARM, {}), Return::OK);
+  ASSERT_EQ(hardware.prepare_command_mode_switch(GRIPPER, {}), Return::OK);
+  ASSERT_EQ(hardware.perform_command_mode_switch(GRIPPER, {}), Return::OK);
+  auto commands = hardware.export_command_interfaces();
+  // 未发送真实命令前两者均保持空闲，不刷写底层。
+  ASSERT_EQ(hardware.read(TIME, PERIOD), Return::OK);
+  ASSERT_EQ(hardware.write(TIME, PERIOD), Return::OK);
+  daemon.change([&] {EXPECT_EQ(daemon.writes, 0u);});
+  // 模拟激活后固件继续到位到 2.356，而臂部控制器仍停在旧启动锚点 2.039。
+  daemon.change([&] {daemon.state.set_position(2, 2.356); daemon.written_targets.clear();});
+  commands.back().set_value(0.9);
+  hardware.read(TIME, PERIOD);
+  hardware.write(TIME, PERIOD);
+  ASSERT_TRUE(daemon.wait([&] {return !daemon.written_targets.empty();}));
+  daemon.change([&] {
+    EXPECT_EQ(std::count(daemon.written_targets.begin(), daemon.written_targets.end(), 2.039), 0);
+  });
+}
+
+TEST_F(HardwareTest, StartupGripperMovePreservesCommandedArmTargetWithoutSag)
+{
+  const std::vector<std::string> GRIPPER = {"mantis_gripper_joint/position"};
+  daemon.change([&] {
+    // 模拟 hardwared 开机下发 ready_pose [0, 0, 2.356, 0]，纯 P 重力下垂到 [0, 0.01, 2.371, 0]。
+    daemon.state.set_position(0, 0.0);
+    daemon.state.set_position(1, 0.01);
+    daemon.state.set_position(2, 2.371);
+    daemon.state.set_position(3, 0.0);
+    daemon.state.mutable_diagnostic()->clear_torque_enabled();
+    for (int i = 0; i < 4; ++i) {daemon.state.mutable_diagnostic()->add_torque_enabled(1);}
+    daemon.state.clear_commanded_position();
+    for (double v : {0.0, 0.0, 2.356, 0.0}) {daemon.state.add_commanded_position(v);}
+  });
+  activate();
+  ASSERT_EQ(hardware.prepare_command_mode_switch(ARM, {}), Return::OK);
+  ASSERT_EQ(hardware.perform_command_mode_switch(ARM, {}), Return::OK);
+  ASSERT_EQ(hardware.prepare_command_mode_switch(GRIPPER, {}), Return::OK);
+  ASSERT_EQ(hardware.perform_command_mode_switch(GRIPPER, {}), Return::OK);
+  auto states = hardware.export_state_interfaces();
+  auto commands = hardware.export_command_interfaces();
+  ASSERT_EQ(hardware.read(TIME, PERIOD), Return::OK);
+  // 第 3 关节的 commanded_position 状态接口应直接透出 2.356（每关节 13 个状态接口，索引 2*13+12=38）。
+  EXPECT_DOUBLE_EQ(states[2 * 13 + 12].get_value(), 2.356);
+  // 首次只动夹爪时，臂部保持目标必须沿用 2.356 而非重力下垂后的 2.371。
+  commands.back().set_value(0.9);
+  ASSERT_EQ(hardware.write(TIME, PERIOD), Return::OK);
+  ASSERT_TRUE(daemon.wait([&] {return daemon.writes > 0;}));
+  daemon.change([&] {
+    ASSERT_EQ(daemon.target.position_size(), 4);
+    EXPECT_DOUBLE_EQ(daemon.target.position(0), 0.0);
+    EXPECT_DOUBLE_EQ(daemon.target.position(1), 0.0);
+    EXPECT_DOUBLE_EQ(daemon.target.position(2), 2.356);
+  });
 }

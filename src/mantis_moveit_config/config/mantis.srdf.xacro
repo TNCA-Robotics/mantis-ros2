@@ -21,7 +21,12 @@
   <group_state name="ready" group="${prefix}arm">
     <joint name="${prefix}joint_1" value="0"/>
     <joint name="${prefix}joint_2" value="0"/>
-    <joint name="${prefix}joint_3" value="2.618"/>
+    <joint name="${prefix}joint_3" value="2.356"/>
+  </group_state>
+  <group_state name="stow" group="${prefix}arm">
+    <joint name="${prefix}joint_1" value="0"/>
+    <joint name="${prefix}joint_2" value="-1.5"/>
+    <joint name="${prefix}joint_3" value="3.07"/>
   </group_state>
   <group_state name="closed" group="${prefix}gripper">
     <joint name="${prefix}gripper_joint" value="0"/>

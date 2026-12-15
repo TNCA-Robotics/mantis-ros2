@@ -3,10 +3,34 @@
 Validate the Mantis hardware combination and derive ROS names and the robot description from one shared instance identity.
 """
 
+import math
 import re
 from pathlib import Path
 
 import yaml
+
+DEFAULT_READY_POSE = [0.0, 0.0, 2.356, 0.0]
+DEFAULT_STOW_POSE = [0.0, -1.50, 3.07, 0.0]
+
+
+def _validate_pose(hardware, key, default):
+    if key not in hardware:
+        hardware[key] = list(default)
+        return
+    values = hardware[key]
+    if not isinstance(values, list) or len(values) != 4:
+        raise ValueError(f"{key} must be a 4-element joint array in radians")
+    gripper_max = 1.5 if hardware["gripper"] == "legacy_gripper" else 2.15
+    bounds = [(-math.pi, math.pi), (-math.pi / 2.0, math.pi / 2.0), (-math.pi / 4.0, math.pi), (0.0, gripper_max)]
+    parsed = []
+    for idx, item in enumerate(values):
+        if type(item) not in (int, float) or not math.isfinite(item):
+            raise ValueError(f"{key}[{idx}] must be a finite number")
+        lo, hi = bounds[idx]
+        if item < lo - 1e-6 or item > hi + 1e-6:
+            raise ValueError(f"{key}[{idx}] is outside allowed joint limits [{lo:.4f}, {hi:.4f}]")
+        parsed.append(min(hi, max(lo, float(item))))
+    hardware[key] = parsed
 
 
 def load_configuration(hardware_file, runtime_file="", instance_id=""):
@@ -17,7 +41,7 @@ def load_configuration(hardware_file, runtime_file="", instance_id=""):
     hardware = yaml.safe_load(Path(hardware_file).read_text(encoding="utf-8"))
     if not isinstance(hardware, dict) or type(hardware.get("schema_version")) is not int or hardware["schema_version"] != 1:
         raise ValueError("hardware.yaml must use schema_version: 1")
-    allowed = {"schema_version", "link3", "link3_insertion_mm", "gripper", "camera", "startup_ready_pose_enabled", "simulation"}
+    allowed = {"schema_version", "link3", "link3_insertion_mm", "gripper", "camera", "startup_ready_pose_enabled", "simulation", "ready_pose", "stow_pose"}
     if hardware.keys() - allowed:
         raise ValueError("hardware.yaml contains unknown fields")
     if type(hardware.get("link3")) is not int or hardware["link3"] not in (140, 200):
@@ -29,6 +53,8 @@ def load_configuration(hardware_file, runtime_file="", instance_id=""):
     for key, default in (("simulation", False), ("startup_ready_pose_enabled", True)):
         if type(hardware.setdefault(key, default)) is not bool:
             raise ValueError(f"{key} must be a boolean")
+    _validate_pose(hardware, "ready_pose", DEFAULT_READY_POSE)
+    _validate_pose(hardware, "stow_pose", DEFAULT_STOW_POSE)
     runtime = {}
     if runtime_file:
         for line in Path(runtime_file).read_text(encoding="utf-8").splitlines():

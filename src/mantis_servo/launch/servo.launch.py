@@ -47,7 +47,7 @@ def setup(context):
                              parameters=[moveit_parameters(hardware, identity, description)],
                              remappings=remaps + [("joint_states", "joint_state_broadcaster/joint_states")], output="screen"))
     actions = instance_actions(identity, domain) + [required_process(node) for node in nodes]
-    return actions + (control_actions(description, identity, on_ready=nodes) if value("start_control") == "true" else nodes)
+    return actions + (control_actions(description, identity, on_ready=nodes, socket_path=value("socket_path")) if value("start_control") == "true" else nodes)
 
 
 def generate_launch_description():

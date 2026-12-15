@@ -197,6 +197,7 @@ Callback MantisSystem::on_init(const hardware_interface::HardwareInfo & info)
       std::set<std::string> expected_states(META_NAMES.begin(), META_NAMES.end());
       expected_states.insert("position");
       expected_states.insert("velocity");
+      expected_states.insert("commanded_position");
       require(states == expected_states, "State interface mismatch for joint: " + joint.name);
     }
     command_.fill(NAN_VALUE);
@@ -225,6 +226,7 @@ std::vector<hardware_interface::StateInterface> MantisSystem::export_state_inter
     for (size_t j = 0; j < META_NAMES.size(); ++j) {
       result.emplace_back(names_[i], META_NAMES[j], &metadata_[j]);
     }
+    result.emplace_back(names_[i], "commanded_position", &commanded_position_[i]);
   }
   return result;
 }
@@ -313,7 +315,19 @@ bool MantisSystem::valid_sample(const ipc::State & s) const
  */
 void MantisSystem::copy_sample(const ipc::State & s)
 {
-  for (size_t i = 0; i < 4; ++i) {position_[i] = s.position(i); velocity_[i] = s.velocity(i);}
+  const bool has_cmd = s.commanded_position_size() == 4 && all_torque_enabled(s) &&
+    (s.phase() == ipc::READY || s.phase() == ipc::CONTROLLED);
+  for (size_t i = 0; i < 4; ++i) {
+    position_[i] = s.position(i);
+    velocity_[i] = s.velocity(i);
+    if (has_cmd && std::isfinite(s.commanded_position(i)) &&
+      s.commanded_position(i) >= lower_[i] - 1e-6 && s.commanded_position(i) <= upper_[i] + 1e-6)
+    {
+      commanded_position_[i] = std::clamp(s.commanded_position(i), lower_[i], upper_[i]);
+    } else {
+      commanded_position_[i] = NAN_VALUE;
+    }
+  }
   metadata_ = {static_cast<double>(s.sample_system_ns() / 1000000000ULL),
     static_cast<double>(s.sample_system_ns() % 1000000000ULL), static_cast<double>(s.sample_number()),
     1.0, static_cast<double>(s.phase()), static_cast<double>(s.mode()), static_cast<double>(s.fault().code()),
@@ -332,9 +346,13 @@ void MantisSystem::copy_sample(const ipc::State & s)
 void MantisSystem::initialize_commands(const ipc::State & s)
 {
   for (size_t i = 0; i < 4; ++i) {
-    // 实测状态保留原值，软限位附近的命令初始化容纳齿隙与受力偏移。
-    require(s.position(i) >= lower_[i] - 0.05 && s.position(i) <= upper_[i] + 0.05,
+    // 实测状态保留原值；教学级舵机在收起位或受力偏移时可能略超软限位，放宽至 0.35 rad 并钳制到合法命令范围，防止进得去退不出来。
+    require(std::isfinite(s.position(i)) && s.position(i) >= lower_[i] - 0.35 && s.position(i) <= upper_[i] + 0.35,
       "Measured position is outside the initializable command range");
+    if (s.position(i) < lower_[i] - 0.05 || s.position(i) > upper_[i] + 0.05) {
+      RCLCPP_WARN(LOGGER, "Clamping measured %s position %.4f rad into [%.4f, %.4f]",
+        names_[i].c_str(), s.position(i), lower_[i], upper_[i]);
+    }
     command_[i] = std::clamp(s.position(i), lower_[i], upper_[i]);
     servo_command_[i] = command_[i];
   }
@@ -353,6 +371,7 @@ void MantisSystem::invalidate()
 {
   position_.fill(NAN_VALUE);
   velocity_.fill(NAN_VALUE);
+  commanded_position_.fill(NAN_VALUE);
   metadata_[3] = 0;
 }
 
@@ -477,7 +496,14 @@ Callback MantisSystem::on_activate(const rclcpp_lifecycle::State &)
     claims_.fill(0);
     hold_latched_ = false;
     startup_anchor_ = command_;
-    startup_idle_ = true;
+    arm_startup_idle_ = true;
+    arm_startup_hold_latched_ = false;
+    gripper_startup_idle_ = true;
+    gripper_startup_hold_latched_ = false;
+    arm_recovery_idle_ = false;
+    arm_recovery_anchor_captured_ = false;
+    gripper_recovery_idle_ = false;
+    gripper_recovery_anchor_captured_ = false;
     parked_ = false;
     prepared_ = false;
     switching_ = false;
@@ -519,13 +545,17 @@ void MantisSystem::keepalive_loop()
         if (cycle_live && !resumed && s.fresh() && s.diagnostics_fresh() && s.valid() && recoverable(s.fault().code()) &&
           s.phase() != ipc::DISCONNECTED && (s.session() == 0 || s.session() == session_)) {
           validate_device();
+          const bool was_ready = s.phase() == ipc::READY && s.session() == 0;
+          const bool torque_ready = all_torque_enabled(s);
           if (!s.session()) {
             session_ = device_->acquire(prefix_ + "ros2_control", static_cast<ipc::ControlMode>(mode_.load()), ttl_ms_);
           }
-          device_->hold();
-          ipc::Request q; q.mutable_get_state(); s = device_->call(q).state();
-          if (s.mode() != mode_) {device_->set_mode(s.mode(), static_cast<ipc::ControlMode>(mode_.load()));}
-          retry_reset_fault(*device_, options_.timeout);
+          if (!was_ready || !torque_ready) {
+            device_->hold();
+            ipc::Request q; q.mutable_get_state(); s = device_->call(q).state();
+            if (s.mode() != mode_) {device_->set_mode(s.mode(), static_cast<ipc::ControlMode>(mode_.load()));}
+            retry_reset_fault(*device_, options_.timeout);
+          }
           resumed = true;
         }
         s = device_->state();
@@ -658,7 +688,12 @@ Return MantisSystem::read(const rclcpp::Time &, const rclcpp::Duration &)
   if (failed_ && recovery_ready_ && valid_sample(s) && s.session() == session_ && s.mode() == mode_ && s.phase() == ipc::CONTROLLED) {
     try {
       initialize_commands(s);
-      hold_latched_ = false; startup_idle_ = false; parked_ = false;
+      hold_latched_ = false; arm_startup_idle_ = false; gripper_startup_idle_ = false; parked_ = false;
+      // 故障恢复后分别对臂部与夹爪启用独立旧目标屏蔽：任一组收到新命令不会连带放出另一组残留保持目标。
+      arm_recovery_idle_ = true; arm_recovery_anchor_captured_ = false;
+      arm_recovery_hold_ = {command_[0], command_[1], command_[2]};
+      gripper_recovery_idle_ = true; gripper_recovery_anchor_captured_ = false;
+      gripper_recovery_hold_ = command_[3];
       prepared_ = false; operation_deadline_ = 0; last_cycle_ = mantis::monotonic_ns();
       recovery_ready_ = false; failed_ = false;
       RCLCPP_INFO(LOGGER, "Hardware feedback and control session recovered");
@@ -710,14 +745,55 @@ Return MantisSystem::write(const rclcpp::Time &, const rclcpp::Duration &)
     const auto result = device_->last_write_result();
     require(result.code() == ipc::OK, "Target rejected asynchronously: " + ipc::Code_Name(result.code()) + " " + result.message());
     if (std::all_of(claims_.begin(), claims_.end(), [](unsigned c) {return c == 0;})) {return Return::OK;}
-    if (startup_idle_) {
-      bool moved = claims_[0] == 2;
-      for (size_t i = 0; !moved && i < 4; ++i) {
-        if (claims_[i] != 0 && std::abs(command_[i] - startup_anchor_[i]) > 1e-4) {moved = true;}
+    if (arm_startup_idle_) {
+      if (claims_[0] == 2) {
+        arm_startup_idle_ = false;
+        arm_startup_hold_latched_ = false;
+      } else if (claims_[0] == 1) {
+        for (size_t i = 0; i < 3; ++i) {
+          if (std::abs(command_[i] - startup_anchor_[i]) > 1e-4) {
+            arm_startup_idle_ = false;
+            arm_startup_hold_latched_ = false;
+            break;
+          }
+        }
       }
-      if (!moved) {return Return::OK;}
-      startup_idle_ = false;
     }
+    if (gripper_startup_idle_ && claims_[3] == 1 && std::abs(command_[3] - startup_anchor_[3]) > 1e-4) {
+      gripper_startup_idle_ = false;
+      gripper_startup_hold_latched_ = false;
+    }
+    if (arm_recovery_idle_) {
+      if (claims_[0] == 2) {
+        arm_recovery_idle_ = false;
+        arm_recovery_anchor_captured_ = false;
+      } else if (claims_[0] == 1) {
+        if (!arm_recovery_anchor_captured_) {
+          arm_recovery_anchor_ = {command_[0], command_[1], command_[2]};
+          arm_recovery_anchor_captured_ = true;
+        } else {
+          for (size_t i = 0; i < 3; ++i) {
+            if (std::abs(command_[i] - arm_recovery_anchor_[i]) > 1e-4) {
+              arm_recovery_idle_ = false;
+              arm_recovery_anchor_captured_ = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (gripper_recovery_idle_ && claims_[3] == 1) {
+      if (!gripper_recovery_anchor_captured_) {
+        gripper_recovery_anchor_ = command_[3];
+        gripper_recovery_anchor_captured_ = true;
+      } else if (std::abs(command_[3] - gripper_recovery_anchor_) > 1e-4) {
+        gripper_recovery_idle_ = false;
+        gripper_recovery_anchor_captured_ = false;
+      }
+    }
+    const bool arm_suppressed = claims_[0] == 0 || arm_startup_idle_ || arm_recovery_idle_;
+    const bool gripper_suppressed = claims_[3] == 0 || gripper_startup_idle_ || gripper_recovery_idle_;
+    if (arm_suppressed && gripper_suppressed) {return Return::OK;}
     if (hold_latched_) {
       for (size_t i = 0; i < 3; ++i) {
         if (claims_[i] != 1 || std::abs(command_[i] - hold_anchor_[i]) > 1e-4) {
@@ -727,10 +803,48 @@ Return MantisSystem::write(const rclcpp::Time &, const rclcpp::Duration &)
       }
     }
     std::array<double, 4> target;
-    for (size_t i = 0; i < 4; ++i) {
-      target[i] = claims_[i] == 2 ? servo_command_[i] : (hold_latched_ && i < 3 ? held_target_[i] : command_[i]);
+    constexpr double MAX_GRAVITY_SAG_RAD = 0.15;
+    if (arm_startup_idle_ && !arm_startup_hold_latched_) {
+      bool use_cmd = s.commanded_position_size() == 4 && all_torque_enabled(s);
+      for (size_t i = 0; use_cmd && i < 3; ++i) {
+        const double c = s.commanded_position(i);
+        if (!std::isfinite(c) || c < lower_[i] - 1e-6 || c > upper_[i] + 1e-6 ||
+          std::abs(c - s.position(i)) > MAX_GRAVITY_SAG_RAD)
+        {
+          use_cmd = false;
+        }
+      }
+      for (size_t i = 0; i < 3; ++i) {
+        arm_startup_hold_[i] = std::clamp(use_cmd ? s.commanded_position(i) : s.position(i), lower_[i], upper_[i]);
+      }
+      arm_startup_hold_latched_ = true;
+    }
+    if (gripper_startup_idle_ && !gripper_startup_hold_latched_) {
+      const bool use_cmd = s.commanded_position_size() == 4 && all_torque_enabled(s) &&
+        std::isfinite(s.commanded_position(3)) &&
+        s.commanded_position(3) >= lower_[3] - 1e-6 && s.commanded_position(3) <= upper_[3] + 1e-6 &&
+        std::abs(s.commanded_position(3) - s.position(3)) <= MAX_GRAVITY_SAG_RAD;
+      gripper_startup_hold_ = std::clamp(use_cmd ? s.commanded_position(3) : s.position(3), lower_[3], upper_[3]);
+      gripper_startup_hold_latched_ = true;
+    }
+    for (size_t i = 0; i < 3; ++i) {
+      if (arm_startup_idle_) {
+        target[i] = arm_startup_hold_[i];
+      } else if (arm_recovery_idle_) {
+        target[i] = arm_recovery_hold_[i];
+      } else {
+        target[i] = claims_[i] == 2 ? servo_command_[i] : (hold_latched_ ? held_target_[i] : command_[i]);
+      }
       require(std::isfinite(target[i]) && target[i] >= lower_[i] && target[i] <= upper_[i], "Invalid or out-of-bounds joint target");
     }
+    if (gripper_startup_idle_) {
+      target[3] = gripper_startup_hold_;
+    } else if (gripper_recovery_idle_) {
+      target[3] = gripper_recovery_hold_;
+    } else {
+      target[3] = command_[3];
+    }
+    require(std::isfinite(target[3]) && target[3] >= lower_[3] && target[3] <= upper_[3], "Invalid or out-of-bounds joint target");
     // 夹爪由 GripperActionController 直接写终态位置，在 50 Hz 周期内按前端/任务速度平滑斜坡推进，
     // 并在松手取消（set_hold_position 骤拉回滞后实测位）时冻结在当前斜坡位置，彻底消除顿挫与回弹。
     const double desired = target[3];
@@ -934,11 +1048,28 @@ Return MantisSystem::perform_command_mode_switch(
     }
     const bool was_unclaimed = std::all_of(claims_.begin(), claims_.end(), [](unsigned c) {return c == 0;});
     initialize_commands(s);
-    if (startup_idle_ && was_unclaimed && !parked && next[0] == 1) {
-      // 首次激活轨迹/夹爪控制器时保持启动空闲锚点，不向底层刷写实测位置导致纯 P 关节抖动下沉。
-      startup_anchor_ = command_;
-    } else {
-      startup_idle_ = false;
+    if (next[0] != claims_[0] || next[0] == 2 || was_unclaimed) {
+      arm_recovery_idle_ = false;
+      arm_recovery_anchor_captured_ = false;
+    }
+    if (next[3] != claims_[3] || was_unclaimed) {
+      gripper_recovery_idle_ = false;
+      gripper_recovery_anchor_captured_ = false;
+    }
+    if (arm_startup_idle_ && claims_[0] == 0 && !parked && next[0] == 1) {
+      // 首次激活臂部轨迹控制器时记录独立的臂部启动锚点，不受夹爪控制器先后激活顺序影响。
+      for (size_t i = 0; i < 3; ++i) {startup_anchor_[i] = command_[i];}
+      arm_startup_hold_latched_ = false;
+    } else if (next[0] != claims_[0] || next[0] == 2 || parked) {
+      arm_startup_idle_ = false;
+      arm_startup_hold_latched_ = false;
+    }
+    if (gripper_startup_idle_ && claims_[3] == 0 && !parked && next[3] == 1) {
+      startup_anchor_[3] = command_[3];
+      gripper_startup_hold_latched_ = false;
+    } else if (next[3] != claims_[3] || parked) {
+      gripper_startup_idle_ = false;
+      gripper_startup_hold_latched_ = false;
     }
     if (from_servo_to_traj && prev_valid) {
       // 退出 Servo 回到轨迹控制器空闲保持时保留原目标，避免被纯 P 重力下垂实测值覆盖引起回落。

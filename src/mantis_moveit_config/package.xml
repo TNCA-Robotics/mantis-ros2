@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>mantis_moveit_config</name>
-  <version>1.1.0</version>
+  <version>1.2.0</version>
   <description>Model-specific SRDF, collision matrix, planning parameters, and MoveIt launch entrypoints for Mantis</description>
   <maintainer email="wesley.cxw@outlook.com">Wesley Cui</maintainer>
   <license>AGPL-3.0-or-later</license>

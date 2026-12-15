@@ -79,7 +79,7 @@ void Reference::reset(const Joints & q, Space space, const Kinematics & fk)
   if (!finite(q)) {throw std::invalid_argument("Invalid reference initial position");}
   auto bounded = q;
   for (size_t i = 0; i < 3; ++i) {
-    if (q[i] < limits_.lower[i] - 0.05 || q[i] > limits_.upper[i] + 0.05) {throw std::invalid_argument("Reference initial position exceeds joint limits");}
+    if (q[i] < limits_.lower[i] - 0.25 || q[i] > limits_.upper[i] + 0.25) {throw std::invalid_argument("Reference initial position exceeds joint limits");}
     bounded[i] = std::clamp(q[i], limits_.lower[i], limits_.upper[i]);
   }
   Eigen::Isometry3d pose;
@@ -221,9 +221,12 @@ bool Reference::allowed(const ReferenceState & next, const ReferenceState & prev
   const Joints & actual, double dt) const
 {
   for (size_t i = 0; i < 3; ++i) {
+    const double next_err = std::abs(next.position[i] - actual[i]);
+    const double prev_err = std::abs(previous.position[i] - actual[i]);
+    const bool following_ok = next_err <= limits_.joint_hard || next_err <= prev_err + 1e-9;
     if (!std::isfinite(next.position[i]) || !std::isfinite(next.velocity[i]) || !std::isfinite(next.acceleration[i]) ||
       next.position[i] < limits_.lower[i] || next.position[i] > limits_.upper[i] ||
-      std::abs(next.position[i] - actual[i]) > limits_.joint_hard ||
+      !following_ok ||
       std::abs(next.velocity[i]) > limits_.velocity[i] + 1e-8 ||
       std::abs(next.acceleration[i]) > limits_.acceleration[i] + 1e-8 ||
       std::abs(next.acceleration[i] - previous.acceleration[i]) > limits_.jerk[i] * dt + 1e-6 ||
@@ -272,8 +275,12 @@ bool Reference::make_stop(const Sample & start, ruckig::InputParameter<3> in,
       const double padding = 0.5 * limits_.velocity[i] * (t - last);
       const double lo = std::max(limits_.lower[i], actual[i] - limits_.joint_hard);
       const double hi = std::min(limits_.upper[i], actual[i] + limits_.joint_hard);
-      if (std::min(previous.position[i], point.joints.position[i]) - padding < lo ||
-        std::max(previous.position[i], point.joints.position[i]) + padding > hi) {reason_ = "Insufficient braking position margin"; return false;}
+      // 仅对正在逼近的一侧边界施加采样间余量，避免停在限位处时把远离限位的反向点动也拦截（进得去退不出来）。
+      const bool moving_down = point.joints.position[i] < previous.position[i] - 1e-12 || previous.velocity[i] < -1e-9;
+      const bool moving_up = point.joints.position[i] > previous.position[i] + 1e-12 || previous.velocity[i] > 1e-9;
+      if ((moving_down && std::min(previous.position[i], point.joints.position[i]) - padding < lo) ||
+        (moving_up && std::max(previous.position[i], point.joints.position[i]) + padding > hi))
+      {reason_ = "Insufficient braking position margin"; return false;}
     }
     plan.path.emplace_back(t, point.joints.position);
     previous = point.joints;
